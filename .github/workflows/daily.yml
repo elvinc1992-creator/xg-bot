@@ -1,0 +1,27 @@
+name: Gündəlik xG hesabatı
+
+on:
+  schedule:
+    - cron: "0 5 * * *"      # 05:00 UTC = 09:00 Bakı
+  workflow_dispatch:         # əl ilə də işə salmaq olar
+
+jobs:
+  analiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python bot.py --once
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TIMEZONE: Asia/Baku
+          XG_THRESHOLD: "1.0"
+          SCORELESS_MATCHES: "2"
+          WORKERS: "2"
+          MIN_REQUEST_INTERVAL: "1.0"
