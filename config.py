@@ -59,6 +59,19 @@ class Settings:
     # Doludursa yalnız bu sözlərdən biri keçən liqalar/ölkələr yoxlanılır
     include_keywords: list[str] = field(default_factory=lambda: _env_list("INCLUDE_KEYWORDS"))
 
+    # --- Məlumat mənbəyi -----------------------------------------------------
+    # "apifootball" (rəsmi API, serverdən/GitHub-dan işləyir) və ya "sofascore" (pulsuz, yalnız ev internetindən)
+    data_provider: str = field(default_factory=lambda: _env("DATA_PROVIDER", "apifootball").lower())
+    api_football_key: str = field(default_factory=lambda: _env("API_FOOTBALL_KEY"))
+    # Sorğular arası fasilə (san). Pulsuz planın dəqiqəlik limiti var; Pro planda 0.5 etmək olar
+    api_football_interval: float = field(
+        default_factory=lambda: float(_env("API_FOOTBALL_INTERVAL", "3.0"))
+    )
+    # Komandaların son oyunlarını tapmaq üçün neçə günün nəticələri çəkilsin (1 sorğu / gün)
+    past_days: int = field(default_factory=lambda: int(_env("PAST_DAYS", "21")))
+    # Bir işləmədə ən çox neçə sorğu (pulsuz plan: gündə 100)
+    max_requests_per_run: int = field(default_factory=lambda: int(_env("MAX_REQUESTS_PER_RUN", "90")))
+
     # --- SofaScore sorğuları -------------------------------------------------
     workers: int = field(default_factory=lambda: int(_env("WORKERS", "2")))
     min_request_interval: float = field(

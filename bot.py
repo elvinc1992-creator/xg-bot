@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 import logging
 import threading
 import time
@@ -29,6 +30,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from analyzer import Analyzer, AnalysisResult, parse_date_args
+from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
 from formatter import esc, fmt_num, format_result, split_message
@@ -44,7 +46,27 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 SUBS_FILE = DATA_DIR / "subscribers.json"
 
 cache = Cache(str(DATA_DIR / "cache.sqlite"))
-client = SofaScoreClient(cache, min_interval=settings.min_request_interval)
+
+
+def make_client():
+    if settings.data_provider == "apifootball":
+        try:
+            return ApiFootballClient(
+                cache,
+                settings.api_football_key,
+                timezone=settings.timezone,
+                min_interval=settings.api_football_interval,
+                past_days=settings.past_days,
+                max_requests=settings.max_requests_per_run,
+            )
+        except ApiFootballError as exc:
+            raise SystemExit(str(exc))
+    if settings.data_provider == "sofascore":
+        return SofaScoreClient(cache, min_interval=settings.min_request_interval)
+    raise SystemExit(f"DATA_PROVIDER tanınmadı: {settings.data_provider!r} (apifootball | sofascore)")
+
+
+client = make_client()
 analyzer = Analyzer(client, settings)
 
 dp = Dispatcher()
@@ -229,8 +251,10 @@ async def cmd_settings(message: Message) -> None:
     if not allowed(message):
         return
     s = settings
+    source = "API-Football" if s.data_provider == "apifootball" else "SofaScore"
     await message.answer(
         "<b>Cari parametrlər</b>\n"
+        f"Mənbə: {source}\n"
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Yoldaşlıq oyunları nəzərə alınmır: {'bəli' if s.ignore_friendlies else 'xeyr'}\n"
@@ -254,31 +278,35 @@ async def cmd_clear_cache(message: Message) -> None:
 
 # ---- gündəlik hesabat ----------------------------------------------------------
 
-async def daily_job(bot: Bot, dates: list[date] | None = None) -> None:
+async def daily_job(bot: Bot, dates: list[date] | None = None) -> bool:
+    """Analiz edib abunəçilərə göndərir. Uğurlu olubsa True."""
     targets = recipients()
     if not targets:
         log.warning("Gündəlik hesabat: göndəriləcək chat yoxdur (/abune və ya TELEGRAM_CHAT_ID).")
-        return
+        return False
     if analysis_lock.locked():
         log.warning("Gündəlik hesabat: artıq analiz gedir, bu dəfə ötürülür.")
-        return
+        return False
     async with analysis_lock:
         try:
             result = await run_analysis(dates)
-        except Exception:
+        except Exception as exc:
             log.exception("Gündəlik analiz xətası")
             for chat_id in targets:
                 try:
-                    await bot.send_message(chat_id, "❌ Gündəlik analiz xəta ilə bitdi, loglara baxın.")
+                    await bot.send_message(chat_id, f"❌ Gündəlik analiz xəta ilə bitdi:\n<code>{esc(exc)}</code>")
                 except Exception:
                     log.exception("Xəta mesajı göndərilmədi: %s", chat_id)
-            return
+            return False
         text = format_result(result)
+        ok = True
         for chat_id in targets:
             try:
                 await send_long(bot, chat_id, text)
             except Exception:
+                ok = False
                 log.exception("Hesabat göndərilmədi: %s", chat_id)
+        return ok
 
 
 # ---- giriş nöqtələri ----------------------------------------------------------
@@ -316,15 +344,15 @@ async def main_polling() -> None:
         await bot.session.close()
 
 
-async def main_once(dates: list[date] | None) -> None:
+async def main_once(dates: list[date] | None) -> bool:
     if not recipients():
         log.warning("Göndəriləcək chat yoxdur — nəticə ekrana yazılır.")
         result = await run_analysis(dates)
         print(format_result(result))
-        return
+        return True
     bot = make_bot()
     try:
-        await daily_job(bot, dates)
+        return await daily_job(bot, dates)
     finally:
         await bot.session.close()
 
@@ -343,6 +371,7 @@ if __name__ == "__main__":
     args = _parse_cli()
     if args.once:
         chosen = [date.fromisoformat(d) for d in args.tarix] or None
-        asyncio.run(main_once(chosen))
+        ok = asyncio.run(main_once(chosen))
+        sys.exit(0 if ok else 1)      # GitHub Actions / cron xətanı qırmızı göstərsin
     else:
         asyncio.run(main_polling())

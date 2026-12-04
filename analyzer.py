@@ -216,10 +216,12 @@ class Analyzer:
     # -- addımlar ---------------------------------------------------------------
 
     def _load_events(self, dates: list[date]) -> list[dict]:
-        # Saat qurşağı fərqinə görə qonşu günləri də götürürük; lokal tarixə görə sonra süzülür
-        days: set[date] = set()
-        for d in dates:
-            days.update({d - timedelta(days=1), d, d + timedelta(days=1)})
+        # SofaScore UTC-yə görə verir: saat qurşağı fərqi üçün qonşu günlər də çəkilir, sonra
+        # lokal tarixə görə süzülür. API-Football isə özü yerli tarixə görə süzür (neighbor lazım deyil).
+        days: set[date] = set(dates)
+        if getattr(self.client, "fetch_neighbor_days", True):
+            for d in dates:
+                days.update({d - timedelta(days=1), d + timedelta(days=1)})
         events: dict[int, dict] = {}
         for d in sorted(days):
             for ev in self.client.scheduled_events(d.isoformat()):
@@ -309,57 +311,102 @@ class Analyzer:
     def _check_teams(
         self, teams: dict[int, str], progress: Optional[ProgressFn]
     ) -> dict[int, TeamCheck]:
+        """
+        3 faza:
+          1) hər komandanın son N oyunu — qolsuzdurmu?
+          2) qolsuzların SON oyununun xG-si → meyar
+          3) uyğun gələnlərin əvvəlki qolsuz oyunlarının xG-si (yalnız göstərmək üçün)
+        Mənbənin prefetch_xg metodu varsa (API-Football), xG-lər fazadan əvvəl toplu çəkilir.
+        """
         checks: dict[int, TeamCheck] = {}
-        total = len(teams)
-        if not total:
+        if not teams:
             return checks
-        with ThreadPoolExecutor(max_workers=max(1, self.settings.workers)) as pool:
-            futures = {
-                pool.submit(self.check_team, team_id, name): team_id
-                for team_id, name in teams.items()
-            }
-            for done, fut in enumerate(as_completed(futures), start=1):
-                team_id = futures[fut]
-                try:
-                    checks[team_id] = fut.result()
-                except Exception as exc:  # bir komandanın xətası analizi dayandırmasın
-                    log.warning("Komanda %s (%s) yoxlanılmadı: %s", team_id, teams[team_id], exc)
-                    checks[team_id] = TeamCheck(
-                        team_id=team_id, team_name=teams[team_id], last_matches=[], error=str(exc)
-                    )
-                if progress:
-                    progress(done, total, "Komandalar yoxlanılır")
+
+        def scoreless_job(team_id: int) -> TeamCheck:
+            return self.check_scoreless(team_id, teams[team_id])
+
+        for team_id, result in self._parallel(scoreless_job, list(teams), progress, "Komandalar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Komanda %s (%s) yoxlanılmadı: %s", team_id, teams[team_id], result)
+                result = TeamCheck(team_id=team_id, team_name=teams[team_id], last_matches=[], error=str(result))
+            checks[team_id] = result
+
+        scoreless = [c for c in checks.values() if c.scoreless]
+        self._prefetch([c.last_matches[0] for c in scoreless])
+        for c, result in self._parallel(self._fill_last_xg, scoreless, progress, "xG yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("xG alınmadı (%s): %s", c.team_name, result)
+                c.error = str(result)
+
+        flagged = [c for c in scoreless if c.flagged]
+        self._prefetch([p for c in flagged for p in c.last_matches[1:]])
+        for c, result in self._parallel(self._fill_rest_xg, flagged, None, ""):
+            if isinstance(result, Exception):
+                log.warning("Əvvəlki oyunun xG-si alınmadı (%s): %s", c.team_name, result)
         return checks
 
-    def check_team(self, team_id: int, team_name: str) -> TeamCheck:
-        """Bir komanda üçün meyarı yoxlayır."""
+    def _parallel(self, fn, items: list, progress: Optional[ProgressFn], stage: str):
+        """fn-i item-lər üzərində paralel işlədir; (item, nəticə | Exception) cütlərini verir."""
+        total = len(items)
+        if not total:
+            return
+        with ThreadPoolExecutor(max_workers=max(1, self.settings.workers)) as pool:
+            futures = {pool.submit(fn, item): item for item in items}
+            for done, fut in enumerate(as_completed(futures), start=1):
+                item = futures[fut]
+                try:
+                    yield item, fut.result()
+                except Exception as exc:  # bir elementin xətası analizi dayandırmasın
+                    yield item, exc
+                if progress and stage:
+                    progress(done, total, stage)
+
+    def _prefetch(self, matches: list[PastMatch]) -> None:
+        prefetch = getattr(self.client, "prefetch_xg", None)
+        if not prefetch:
+            return
+        ids = [p.event_id for p in matches if p.has_xg is not False and p.xg_for is None]
+        if ids:
+            try:
+                prefetch(ids)
+            except Exception as exc:
+                log.warning("Toplu xG çəkilmədi: %s", exc)
+
+    def check_scoreless(self, team_id: int, team_name: str) -> TeamCheck:
+        """Faza 1: komandanın son N oyunu qolsuzdurmu (xG-siz)."""
         n = self.settings.scoreless_matches
         events = self.client.team_last_events(team_id)
         if self.settings.ignore_friendlies:
             events = [ev for ev in events if not _is_friendly(ev)]
         past = [self._to_past(ev, team_id) for ev in events[:n]]
         check = TeamCheck(team_id=team_id, team_name=team_name, last_matches=past)
+        if len(past) == n and all(p.goals_for is not None and p.goals_for == 0 for p in past):
+            check.scoreless = True
+        return check
 
-        if len(past) < n:
-            return check
-        if any(p.goals_for is None or p.goals_for > 0 for p in past):
-            return check
-        check.scoreless = True
-
-        # Meyarı SON oyunun xG-si həll edir
-        last = past[0]
+    def _fill_last_xg(self, check: TeamCheck) -> None:
+        """Faza 2: son oyunun xG-si meyarı həll edir."""
+        last = check.last_matches[0]
         self._fill_xg(last)
         check.last_xg = last.xg_for
         check.flagged = last.xg_for is not None and last.xg_for > self.settings.xg_threshold
 
-        # Uyğun gəlirsə, əvvəlki qolsuz oyunların xG-sini də göstərmək üçün çəkirik
-        if check.flagged:
-            for p in past[1:]:
-                self._fill_xg(p)
+    def _fill_rest_xg(self, check: TeamCheck) -> None:
+        """Faza 3: uyğun komandanın əvvəlki qolsuz oyunlarının xG-si (göstərmək üçün)."""
+        for p in check.last_matches[1:]:
+            self._fill_xg(p)
+
+    def check_team(self, team_id: int, team_name: str) -> TeamCheck:
+        """Bir komanda üçün bütün fazalar (əl ilə yoxlama / testlər üçün)."""
+        check = self.check_scoreless(team_id, team_name)
+        if check.scoreless:
+            self._fill_last_xg(check)
+            if check.flagged:
+                self._fill_rest_xg(check)
         return check
 
     def _fill_xg(self, p: PastMatch) -> None:
-        if p.has_xg is False:        # SofaScore özü deyir ki, bu oyunda xG yoxdur
+        if p.has_xg is False or p.xg_for is not None:   # mənbə "xG yoxdur" deyirsə / artıq dolubsa
             return
         xg = self.client.event_xg(p.event_id)
         if xg is not None:

@@ -1,7 +1,7 @@
 # ⚽ xG Telegram botu
 
-Bugün, sabah və bazar günü oynanacaq futbol oyunlarını (bütün liqalar, SofaScore məlumatı ilə)
-analiz edir və bu meyara uyğun komandaların siyahısını Telegram-a göndərir:
+Bugün, sabah və bazar günü oynanacaq futbol oyunlarını (bütün liqalar) analiz edir və bu meyara
+uyğun komandaların siyahısını Telegram-a göndərir:
 
 > **son 2 oyunda qol vurmayıb** və **son oyunda xG (expected goals) > 1.0**
 
@@ -23,23 +23,40 @@ Yoxlanıldı: 812 oyun, 1531 komanda · qolsuz: 97 · uyğun: 14
 
 ---
 
-## 1. Telegram-ın özündə işləmir — kod harada işləyəcək?
+## 1. Məlumat mənbəyi: iki seçim
 
-Telegram botun yalnız "qabığını" (token) verir; məntiq həmişə kənarda işləməlidir.
-Üç variant var, hamısı eyni kodla:
-
-| Variant | Necə | Üstünlük / çatışmazlıq |
+| | **API-Football** (`DATA_PROVIDER=apifootball`) | **SofaScore** (`DATA_PROVIDER=sofascore`) |
 |---|---|---|
-| **Öz kompüteriniz** | `python bot.py` | Ən sadə; kompüter söndürüləndə bot da dayanır |
-| **VPS / server** (Oracle Cloud "always free", Hetzner ~4 €/ay və s.) | `python bot.py` (systemd/pm2 ilə) | 24/7 işləyir, `/analiz` komandası həmişə cavab verir |
-| **GitHub Actions** (pulsuz, serversiz) | `.github/workflows/daily.yml` hər gün `python bot.py --once` işlədir | Yalnız gündəlik hesabat (komanda ilə sorğu yoxdur); SofaScore datacenter IP-lərini bəzən bloklayır — işləməsə VPS-ə keçin |
+| Nədir | Rəsmi API (dashboard.api-football.com), açar lazımdır | Saytın qeyri-rəsmi API-si, açar lazım deyil |
+| Haradan işləyir | Hər yerdən — GitHub Actions, VPS, ev | **Yalnız ev internetindən**; server IP-lərini (GitHub, VPS) bloklayır |
+| Qiymət | Pulsuz plan: 100 sorğu/gün (bir analiz ≈ 30 sorğu). Pro ~$19/ay: 7 500/gün | Pulsuz |
+| xG əhatəsi | Əsas liqalar; kiçik liqalarda ola bilməz | Geniş |
+| Sürət | ~2–3 dəqiqə (sorğu sayı azdır) | 5–20 dəqiqə (hər komanda üçün ayrı sorğu) |
 
-> PythonAnywhere-in pulsuz planı işləməyəcək — kənar saytlara (sofascore.com) sorğuya icazə vermir.
+Standart seçim **API-Football**-dur: bot serversiz, hər səhər özü işləyir. Pulsuz açar:
+dashboard.api-football.com → qeydiyyat → dashboard-dakı **API key**.
 
-## 2. Quraşdırma
+## 2. Ən asan yol: GitHub Actions (serversiz, pulsuz)
 
-1. Telegram-da **@BotFather** → `/newbot` → tokeni götürün.
-2. Python 3.10+ lazımdır.
+1. GitHub-da repo yaradın, bu qovluğun fayllarını yükləyin. **`.github/workflows/daily.yml` mütləq olmalıdır**
+   (veb yükləyici gizli `.github` qovluğunu atır — "Add file → Create new file", ad: `.github/workflows/daily.yml`).
+2. Telegram: **@BotFather** → `/newbot` → token. Öz botunuzu açıb **Start** basın (yoxsa bot sizə yaza bilmir).
+   Chat ID üçün **@userinfobot**-a Start basın.
+3. Repo → **Settings → Secrets and variables → Actions → New repository secret**, üç dəfə:
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `API_FOOTBALL_KEY`.
+4. **Actions → "Gündəlik xG hesabatı" → Run workflow**. Rejim seçimi var:
+   * `status` — açar işləyirmi, bu gün neçə sorğu qalıb (1 sorğu)
+   * `xg` — dünənki oyunlarda hansı liqalarda xG var (2 sorğu)
+   * `analiz` — əsl hesabat, Telegram-a gəlir (~30 sorğu)
+5. Yaşıl ✓ = hesabat göndərildi. Qırmızı ✗ = xəta; "Run python bot.py --once" addımının logunda səbəb yazılır
+   (və eyni mətn Telegram-a da gəlir). Bundan sonra hər gün 09:00-da (Bakı) özü işləyir.
+
+Parametrləri dəyişmək üçün `daily.yml`-dəki `env` bölməsini redaktə edin (xG həddi, oyun sayı, `INCLUDE_KEYWORDS` və s.).
+
+## 3. Öz kompüterinizdə / VPS-də
+
+Telegram botun məntiqini özündə işlətmir; bot kodu bir yerdə işləməlidir. Lokal variant `/analiz`
+komandasını da verir (GitHub variantında yalnız gündəlik hesabat var).
 
 ```bash
 cd xg_bot
@@ -49,117 +66,80 @@ pip install -r requirements.txt
 copy .env.example .env     # Linux/macOS: cp .env.example .env
 ```
 
-3. `.env` faylında ən azı `TELEGRAM_BOT_TOKEN` yazın.
-4. İşə salın:
+`.env`-də `TELEGRAM_BOT_TOKEN` və `API_FOOTBALL_KEY` yazın (SofaScore ilə işlətmək üçün `DATA_PROVIDER=sofascore`),
+sonra:
 
 ```bash
-python bot.py
+python apifootball.py status      # açarı yoxlayın
+python bot.py                     # bot işə düşür; Telegram-da /start → /analiz
 ```
 
-5. Bota `/start` yazın — kömək mətni ilə birlikdə **chat ID-nizi** göstərəcək. Gündəlik
-   hesabat üçün ya həmin ID-ni `.env`-də `TELEGRAM_CHAT_ID`-yə yazın, ya da sadəcə `/abune` yazın.
+Gündəlik hesabat: `.env`-də `DAILY_TIME=09:00` (bot daim işləyirsə) **və ya** `python bot.py --once` komandasını
+cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxır; uğursuz olsa exit code 1).
 
-## 3. Komandalar
+> Kompüterdə Telegram və ya api-sports.io açılmırsa (iş şəbəkəsi), bot da orada işləməz — GitHub variantına keçin.
+
+## 4. Komandalar (lokal bot)
 
 | Komanda | Nə edir |
 |---|---|
 | `/analiz` | bugün + sabah + bazar günü |
-| `/analiz bugun` / `sabah` / `bazar` | ayrı-ayrılıqda (birləşdirmək olar: `/analiz sabah bazar`) |
+| `/analiz bugun` / `sabah` / `bazar` | ayrı-ayrılıqda (birləşdirmək olar) |
 | `/analiz 2026-12-06 2026-12-07` | konkret tarixlər |
 | `/analiz 3` | növbəti 3 gün |
-| `/abune` / `/abune_legv` | gündəlik hesabata abunə ol / çıx (`DAILY_TIME` vaxtında gəlir) |
+| `/abune` / `/abune_legv` | gündəlik hesabata abunə ol / çıx |
 | `/ayarlar` | cari parametrlər |
-| `/kes_temizle` | keşi təmizlə — komandaların son oyunları 6 saat keşdə qalır, təzə nəticə lazımdırsa |
+| `/kes_temizle` | keşi təmizlə |
 
-Analiz bir neçə dəqiqə çəkə bilər (aşağıya bax) — bot status mesajını hər 15 saniyədən bir yeniləyir.
-
-## 4. Gündəlik avtomatik hesabat
-
-**a) Bot daim işləyirsə** — `.env`-də `DAILY_TIME=09:00` yazın (Bakı vaxtı), abunəçilərə və
-`TELEGRAM_CHAT_ID`-yə hər gün göndəriləcək.
-
-**b) Bot daim işləmirsə** — `--once` rejimi bir dəfə analiz edib göndərir və çıxır:
-
-```bash
-python bot.py --once
-python bot.py --once --tarix 2026-12-06      # konkret tarix
-```
-
-Bunu cron / Windows Task Scheduler / GitHub Actions ilə planlaşdırın. Linux cron nümunəsi (09:00 Bakı):
-
-```
-0 9 * * * cd /home/user/xg_bot && .venv/bin/python bot.py --once >> data/once.log 2>&1
-```
-
-GitHub Actions üçün hazır fayl var: `.github/workflows/daily.yml` (repo → Settings → Secrets → Actions
-bölməsinə `TELEGRAM_BOT_TOKEN` və `TELEGRAM_CHAT_ID` əlavə edin).
-
-## 5. Parametrlər (`.env`)
+## 5. Parametrlər
 
 | Parametr | Standart | İzah |
 |---|---|---|
+| `DATA_PROVIDER` | `apifootball` | `apifootball` və ya `sofascore` |
+| `API_FOOTBALL_KEY` | — | dashboard.api-football.com açarı |
+| `API_FOOTBALL_INTERVAL` | `3.0` | sorğular arası fasilə (san); Pro planda `0.5` |
+| `PAST_DAYS` | `21` | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu) |
+| `MAX_REQUESTS_PER_RUN` | `90` | bir işləmədə sorğu həddi (pulsuz planın gündəlik 100-ü üçün) |
 | `XG_THRESHOLD` | `1.0` | son oyunda xG bu həddən **böyük** olmalıdır |
 | `SCORELESS_MATCHES` | `2` | neçə ardıcıl oyunda 0 qol |
-| `IGNORE_FRIENDLIES` | `false` | `true` olsa yoldaşlıq oyunları "son oyunlar" sayılmır |
-| `ONLY_LEAGUES_WITH_STATS` | `true` | yalnız ətraflı statistikası (deməli xG-si) olan liqalar yoxlanılır — sorğu sayını 3–5 dəfə azaldır |
-| `EXCLUDE_KEYWORDS` | `U17,…,U23,Youth,Amateur,Friendl` | adında bu sözlər olan liqa/komandalar kənarda qalır; `Women` əlavə etmək olar; `none` = filtr yoxdur |
+| `IGNORE_FRIENDLIES` | `false` | `true` olsa yoldaşlıq oyunları sayılmır |
+| `EXCLUDE_KEYWORDS` | `U17,…,U23,Youth,Amateur,Friendl` | adında bu sözlər olan liqa/komandalar kənarda; `Women` əlavə etmək olar; `none` = filtr yoxdur |
 | `INCLUDE_KEYWORDS` | boş | doludursa **yalnız** bu ölkə/liqalar: `England,Spain,Italy,Germany,France,Turkey` |
-| `DAILY_TIME` | boş | gündəlik hesabat saatı, məs. `09:00` |
+| `DAILY_TIME` | boş | lokal botda gündəlik hesabat saatı |
 | `ALLOWED_USER_IDS` | boş | botu yalnız bu istifadəçilər işlədə bilsin |
-| `WORKERS` / `MIN_REQUEST_INTERVAL` | `2` / `1.0` | paralel sorğu sayı və sorğular arası fasilə (san). Sürət limitini fasilə müəyyən edir |
 
-## 6. Necə işləyir və nə qədər çəkir
+## 6. Necə işləyir (API-Football)
 
-1. Hədəf günlərin bütün oyunları çəkilir (`scheduled-events`, 3 gün üçün ~10 sorğu).
-2. Başlamamış, filtrdən keçən oyunlardakı hər komanda üçün son oyunlar çəkilir (**1 sorğu / komanda**).
-3. Son N oyunu qolsuz olan komandalar üçün son oyunun statistikası çəkilir (**1 sorğu**) və xG oxunur;
-   uyğun gələnlərin əvvəlki qolsuz oyunlarının xG-si də göstərmək üçün çəkilir.
-4. Nəticə tarixə → liqaya görə qruplaşdırılıb göndərilir (4096 simvol limitinə görə lazım olsa bir neçə mesaj).
+1. Hədəf günlərin oyunları: **gün başına 1 sorğu** (bütün liqalar bir cavabda).
+2. Son `PAST_DAYS` günün nəticələri çəkilib yerli "hovuz" qurulur (gün başına 1 sorğu) — komandaların son
+   oyunları buradan tapılır, komanda başına sorğu yoxdur.
+3. Son 2 oyunu qolsuz komandaların son oyunlarının statistikası **20 oyun = 1 sorğu** ilə gəlir, xG oxunur.
+4. Uyğun gələnlərin əvvəlki qolsuz oyunlarının xG-si də (göstərmək üçün) eyni qayda ilə çəkilir.
+5. Nəticə tarixə → liqaya görə qruplaşdırılıb göndərilir (4096 simvol limitinə görə lazım olsa bir neçə mesaj).
 
-Sorğular arası ~1 saniyə fasilə ilə **1000 komanda ≈ 17 dəqiqə** çəkir. Cavablar keşlənir:
-cədvəl 1 saat, komandanın son oyunları 6 saat, bitmiş oyunun statistikası 30 gün — eyni gün ikinci
-analiz çox sürətli olur. Analizi sürətləndirmək üçün `INCLUDE_KEYWORDS` ilə liqaları məhdudlaşdırın.
+Cəmi ≈ 3 + 21 + 5–8 ≈ **30 sorğu**. `MAX_REQUESTS_PER_RUN` dolanda qalan xG-lər soruşulmur və hesabatda
+"xG məlumatı yoxdur" sayı artır. Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu
+Telegram-a yazır.
 
-## 7. SofaScore barədə vacib qeydlər
-
-* Bu **rəsmi API deyil** — SofaScore formatı dəyişə və ya bloklaya bilər. Kod buna hazırdır:
-  `curl_cffi` ilə brauzer TLS-imzası, alternativ domen (`api.` ↔ `www.`), 403/429-da gözləyib
-  yenidən cəhd, 429-da 30 san-dan başlayan artan gözləmə.
-* Davamlı 403 alırsınızsa: `MIN_REQUEST_INTERVAL`-ı artırın (2.0), `WORKERS=1` edin, `/kes_temizle` etməyin
-  (keş sorğuya qənaət edir). Datacenter IP-dən (GitHub Actions, bəzi VPS-lər) blok ehtimalı ev internetindən çoxdur.
-* xG yalnız SofaScore-un ətraflı statistika verdiyi liqalarda var (Avropanın əsas liqaları, bir çox 2-ci divizion
-  və s.). xG-si olmayan qolsuz komandalar hesabatda ayrıca sayla göstərilir — hansı liqaların əhatə olunduğunu
-  ilk bir-iki hesabatdan görəcəksiniz.
-* Format dəyişsə, sahə adlarını yoxlamaq üçün:
-
-```bash
-python sofascore.py gun 2026-12-05      # günün oyunları + bir oyunun bütün sahələri
-python sofascore.py komanda 38          # komandanın son oyunları (team id)
-python sofascore.py xg 12345678         # oyunun xG-si (event id)
-```
-
-Kod bu sahələrə əsaslanır: `events[].status.type`, `startTimestamp`, `homeTeam/awayTeam.id,name`,
-`homeScore/awayScore.current`, `tournament.uniqueTournament.hasEventPlayerStatistics`, `hasXg`,
-statistikada `period="ALL"` → `statisticsItems[].key="expectedGoals"` → `homeValue/awayValue`.
-
-## 8. Testlər
-
-Məntiq saxta SofaScore məlumatı ilə yoxlanılır (şəbəkə lazım deyil):
+## 7. Testlər
 
 ```bash
 pip install pytest
 python -m pytest -q tests
 ```
 
+Məntiq hər iki mənbənin cavab formatını təqlid edən saxta məlumatla yoxlanılır (şəbəkə lazım deyil).
+
 ## Fayl strukturu
 
 ```
-bot.py          Telegram botu: komandalar, gündəlik planlayıcı, --once rejimi
-analyzer.py     meyar məntiqi (son N oyun qolsuz + son oyun xG > hədd)
-sofascore.py    SofaScore müştərisi: sürət limiti, retry, keş, xG oxunması, probe CLI
-formatter.py    Telegram HTML mesajı və 4096 limitinə bölmə
-config.py       .env parametrləri
-cache.py        SQLite keşi
-tests/          pytest testləri və saxta məlumat
-.github/workflows/daily.yml   serversiz gündəlik variant
+bot.py            Telegram botu: komandalar, gündəlik planlayıcı, --once rejimi
+analyzer.py       meyar məntiqi (son N oyun qolsuz + son oyun xG > hədd), 3 fazalı
+apifootball.py    API-Football müştərisi: tarixə görə hovuz, 20-lik batch xG, limit qoruması, probe CLI
+sofascore.py      SofaScore müştərisi (ev internetindən işləyən pulsuz alternativ)
+formatter.py      Telegram HTML mesajı və 4096 limitinə bölmə
+config.py         .env parametrləri
+cache.py          SQLite keşi
+tests/            pytest testləri və saxta məlumat
+.github/workflows/daily.yml   serversiz gündəlik variant (+ status / xg yoxlama rejimləri)
 ```
