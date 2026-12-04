@@ -41,6 +41,16 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
 
+      # Keş (data/cache.sqlite) işləmələr arasında saxlanılır: köhnə günlərin nəticələri, xG-lər və
+      # "hansı liqada xG yoxdur" yaddaşı yenidən soruşulmur -> gündəlik sorğu sayı kəskin azalır
+      - name: Keşi bərpa et
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: xg-data-${{ github.run_id }}
+          restore-keys: |
+            xg-data-
+
       - name: Yoxlama — açar və limit
         if: github.event.inputs.rejim == 'status'
         run: python apifootball.py status
