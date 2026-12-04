@@ -28,11 +28,19 @@ jobs:
       API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
       DATA_PROVIDER: apifootball
       TIMEZONE: Asia/Baku
+      # --- ekranlar ---
+      SCREEN_XG: "true"            # son 2 oyun qolsuz + son oyunda xG > hədd
+      SCREEN_STREAK: "true"        # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       XG_THRESHOLD: "1.0"
       SCORELESS_MATCHES: "2"
-      PAST_DAYS: "21"
-      MAX_REQUESTS_PER_RUN: "90"
-      API_FOOTBALL_INTERVAL: "3.0"
+      STREAK_MIN: "3"
+      STREAK_LOOKBACK: "30"
+      STREAK_MIN_MATCHES: "10"
+      STREAK_REQUIRE_PREVIOUS: "false"
+      # --- API-Football (Pro plan) ---
+      PAST_DAYS: "120"             # son 30 oyun üçün ~4 ayın nəticələri (gün = 1 sorğu, keşlənir)
+      MAX_REQUESTS_PER_RUN: "3000"
+      API_FOOTBALL_INTERVAL: "0.4"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
