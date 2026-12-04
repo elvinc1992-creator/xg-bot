@@ -105,6 +105,20 @@ class TeamCheck:
 
 
 @dataclass
+class StreakCheck:
+    """Seriya ekranı: komandanın son oyunlarında ardıcıl 'qol-qol yox' seriyası."""
+    team_id: int
+    team_name: str
+    matches: list[PastMatch]          # ən yenisi birinci, ən çox lookback qədər
+    evaluated: int = 0                # hesabı bilinən oyun sayı
+    current: int = 0                  # hazırkı ardıcıl qol-qol-yox sayı
+    longest: int = 0                  # pəncərədəki ən uzun seriya
+    previous_at_max: int = 0          # əvvəl neçə dəfə eyni uzunluqda seriya olub
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -115,12 +129,13 @@ class UpcomingMatch:
     away_id: int
     away_name: str
     flags: list[TeamCheck] = field(default_factory=list)
+    streak_flags: list[StreakCheck] = field(default_factory=list)
 
 
 @dataclass
 class AnalysisResult:
     dates: list[date]
-    matches: list[UpcomingMatch]   # yalnız meyara uyğun komandası olan oyunlar
+    matches: list[UpcomingMatch]   # xG ekranı: meyara uyğun komandası olan oyunlar
     events_checked: int
     teams_checked: int
     scoreless_teams: int
@@ -130,6 +145,45 @@ class AnalysisResult:
     scoreless_matches: int
     requests_made: int
     duration_sec: float
+    # seriya ekranı
+    streak_matches: list[UpcomingMatch] = field(default_factory=list)
+    streak_teams_evaluated: int = 0
+    streak_errors: int = 0
+    streak_min: int = 0
+    streak_lookback: int = 0
+    screen_xg: bool = True
+    screen_streak: bool = False
+
+
+def btts_no(p: PastMatch) -> Optional[bool]:
+    """Oyunda qol-qol olmayıb? (ən azı bir tərəf 0 vurub). Hesab bilinmirsə None."""
+    if p.home_goals is None or p.away_goals is None:
+        return None
+    return p.home_goals == 0 or p.away_goals == 0
+
+
+def streak_stats(matches: list[PastMatch]) -> tuple[int, int, int, int]:
+    """
+    matches — ən yenisi birinci.
+    Qaytarır: (hazırkı seriya, ən uzun seriya, əvvəlki eyni-uzunluqlu seriyaların sayı, qiymətləndirilən oyun sayı)
+    """
+    seq = [v for v in (btts_no(p) for p in matches) if v is not None]
+    runs: list[int] = []
+    run = 0
+    for v in seq:
+        if v:
+            run += 1
+        else:
+            if run:
+                runs.append(run)
+            run = 0
+    if run:
+        runs.append(run)
+    current = runs[0] if seq and seq[0] else 0
+    longest = max(runs) if runs else 0
+    previous = runs[1:] if current else runs
+    previous_at_max = sum(1 for r in previous if r == longest) if longest else 0
+    return current, longest, previous_at_max, len(seq)
 
 
 # ---- köməkçilər ---------------------------------------------------------------
@@ -187,31 +241,85 @@ class Analyzer:
         upcoming, teams = self._select_upcoming(events, dates, now_ts)
         log.info("%d oyun seçildi, %d komanda yoxlanılacaq", len(upcoming), len(teams))
 
-        checks = self._check_teams(teams, progress)
+        s = self.settings
+        sort_key = lambda m: (m.start, m.country, m.tournament)  # noqa: E731
 
-        for m in upcoming:
-            for team_id in (m.home_id, m.away_id):
-                c = checks.get(team_id)
-                if c and c.flagged:
-                    m.flags.append(c)
-        matches = sorted(
-            (m for m in upcoming if m.flags),
-            key=lambda m: (m.start, m.country, m.tournament),
-        )
+        checks: dict[int, TeamCheck] = {}
+        if s.screen_xg:
+            checks = self._check_teams(teams, progress)
+            for m in upcoming:
+                for team_id in (m.home_id, m.away_id):
+                    c = checks.get(team_id)
+                    if c and c.flagged:
+                        m.flags.append(c)
+
+        streaks: dict[int, StreakCheck] = {}
+        if s.screen_streak:
+            streaks = self._check_streaks(teams, progress)
+            for m in upcoming:
+                for team_id in (m.home_id, m.away_id):
+                    c = streaks.get(team_id)
+                    if c and c.flagged:
+                        m.streak_flags.append(c)
 
         return AnalysisResult(
             dates=dates,
-            matches=matches,
+            matches=sorted((m for m in upcoming if m.flags), key=sort_key),
             events_checked=len(upcoming),
             teams_checked=len(teams),
             scoreless_teams=sum(1 for c in checks.values() if c.scoreless),
             no_xg_teams=sum(1 for c in checks.values() if c.scoreless and c.last_xg is None),
             errors=sum(1 for c in checks.values() if c.error),
-            xg_threshold=self.settings.xg_threshold,
-            scoreless_matches=self.settings.scoreless_matches,
+            xg_threshold=s.xg_threshold,
+            scoreless_matches=s.scoreless_matches,
             requests_made=getattr(self.client, "request_count", 0) - req0,
             duration_sec=time.monotonic() - t0,
+            streak_matches=sorted((m for m in upcoming if m.streak_flags), key=sort_key),
+            streak_teams_evaluated=sum(1 for c in streaks.values() if c.evaluated >= s.streak_min_matches),
+            streak_errors=sum(1 for c in streaks.values() if c.error),
+            streak_min=s.streak_min,
+            streak_lookback=s.streak_lookback,
+            screen_xg=s.screen_xg,
+            screen_streak=s.screen_streak,
         )
+
+    # -- seriya ekranı --------------------------------------------------------------
+
+    def _check_streaks(self, teams: dict[int, str], progress: Optional[ProgressFn]) -> dict[int, StreakCheck]:
+        results: dict[int, StreakCheck] = {}
+        if not teams:
+            return results
+
+        def job(team_id: int) -> StreakCheck:
+            return self.check_streak(team_id, teams[team_id])
+
+        for team_id, result in self._parallel(job, list(teams), progress, "Seriyalar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Seriya yoxlanılmadı %s (%s): %s", team_id, teams[team_id], result)
+                result = StreakCheck(team_id=team_id, team_name=teams[team_id], matches=[], error=str(result))
+            results[team_id] = result
+        return results
+
+    def check_streak(self, team_id: int, team_name: str) -> StreakCheck:
+        """Son `streak_lookback` oyunda (bütün turnirlər) ardıcıl 'qol-qol yox' seriyası."""
+        s = self.settings
+        events = self.client.team_last_events(team_id, min_count=s.streak_lookback)
+        if s.ignore_friendlies:
+            events = [ev for ev in events if not _is_friendly(ev)]
+        matches = [self._to_past(ev, team_id) for ev in events[:s.streak_lookback]]
+        current, longest, previous_at_max, evaluated = streak_stats(matches)
+        check = StreakCheck(
+            team_id=team_id, team_name=team_name, matches=matches,
+            evaluated=evaluated, current=current, longest=longest, previous_at_max=previous_at_max,
+        )
+        check.flagged = (
+            evaluated >= s.streak_min_matches
+            and current >= s.streak_min
+            and current == longest
+            and (previous_at_max >= 1 or not s.streak_require_previous)
+        )
+        return check
+
 
     # -- addımlar ---------------------------------------------------------------
 
