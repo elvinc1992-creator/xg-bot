@@ -1,14 +1,38 @@
+# Serversiz variant: GitHub Actions hər gün botu --once rejimində işlədir.
+# Repo Settings → Secrets and variables → Actions bölməsinə bunları əlavə edin:
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, API_FOOTBALL_KEY
+# "Run workflow" düyməsində rejim seçmək olar: analiz (standart) | status | xg
 name: Gündəlik xG hesabatı
 
 on:
   schedule:
     - cron: "0 5 * * *"      # 05:00 UTC = 09:00 Bakı
-  workflow_dispatch:         # əl ilə də işə salmaq olar
+  workflow_dispatch:
+    inputs:
+      rejim:
+        description: "analiz = hesabat göndər · status = açar və limit · xg = hansı liqalarda xG var"
+        type: choice
+        default: analiz
+        options:
+          - analiz
+          - status
+          - xg
 
 jobs:
   analiz:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+      DATA_PROVIDER: apifootball
+      TIMEZONE: Asia/Baku
+      XG_THRESHOLD: "1.0"
+      SCORELESS_MATCHES: "2"
+      PAST_DAYS: "21"
+      MAX_REQUESTS_PER_RUN: "90"
+      API_FOOTBALL_INTERVAL: "3.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,12 +40,15 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python bot.py --once
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TIMEZONE: Asia/Baku
-          XG_THRESHOLD: "1.0"
-          SCORELESS_MATCHES: "2"
-          WORKERS: "2"
-          MIN_REQUEST_INTERVAL: "1.0"
+
+      - name: Yoxlama — açar və limit
+        if: github.event.inputs.rejim == 'status'
+        run: python apifootball.py status
+
+      - name: Yoxlama — hansı liqalarda xG var
+        if: github.event.inputs.rejim == 'xg'
+        run: python apifootball.py xg "$(date -u -d yesterday +%F)"
+
+      - name: Analiz və Telegram hesabatı
+        if: github.event.inputs.rejim == '' || github.event.inputs.rejim == 'analiz'
+        run: python bot.py --once
