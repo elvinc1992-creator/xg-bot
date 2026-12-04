@@ -1,0 +1,6 @@
+aiogram>=3.7,<4
+APScheduler>=3.10,<4
+python-dotenv>=1.0
+requests>=2.31
+# Brauzer TLS-imzası ilə sorğu — SofaScore/Cloudflare-in 403 verməsinin qarşısını alır
+curl_cffi>=0.7

@@ -1,0 +1,70 @@
+"""Parametrlər — .env faylından (və ya mühit dəyişənlərindən) oxunur."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DEFAULT_EXCLUDE = "U17,U18,U19,U20,U21,U23,Youth,Amateur,Friendl"
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = _env(name).lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on", "bəli", "beli", "hə", "he"}
+
+
+def _env_list(name: str, default: str = "") -> list[str]:
+    raw = _env(name)
+    if raw.lower() in {"none", "-", "yox"}:
+        return []
+    raw = raw or default
+    return [x.strip() for x in raw.split(",") if x.strip()]
+
+
+@dataclass
+class Settings:
+    # --- Telegram -----------------------------------------------------------
+    bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
+    # Gündəlik hesabat / --once rejimi üçün əsas chat (boş ola bilər, /abune ilə də olur)
+    chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID"))
+    # Boşdursa hamı istifadə edə bilər; doludursa yalnız bu user ID-lər
+    allowed_user_ids: set[int] = field(
+        default_factory=lambda: {int(x) for x in _env_list("ALLOWED_USER_IDS")}
+    )
+    # "09:00" kimi; boşdursa gündəlik avtomatik hesabat söndürülür
+    daily_time: str = field(default_factory=lambda: _env("DAILY_TIME"))
+    timezone: str = field(default_factory=lambda: _env("TIMEZONE", "Asia/Baku"))
+
+    # --- Analiz meyarları ----------------------------------------------------
+    xg_threshold: float = field(default_factory=lambda: float(_env("XG_THRESHOLD", "1.0")))
+    scoreless_matches: int = field(default_factory=lambda: int(_env("SCORELESS_MATCHES", "2")))
+    ignore_friendlies: bool = field(default_factory=lambda: _env_bool("IGNORE_FRIENDLIES", False))
+    # Yalnız ətraflı statistikası (deməli xG-si) olan liqalar yoxlanılsın
+    only_leagues_with_stats: bool = field(
+        default_factory=lambda: _env_bool("ONLY_LEAGUES_WITH_STATS", True)
+    )
+    # Bu sözlərdən biri ölkə/liqa/komanda adında varsa oyun kənara qoyulur
+    exclude_keywords: list[str] = field(
+        default_factory=lambda: _env_list("EXCLUDE_KEYWORDS", DEFAULT_EXCLUDE)
+    )
+    # Doludursa yalnız bu sözlərdən biri keçən liqalar/ölkələr yoxlanılır
+    include_keywords: list[str] = field(default_factory=lambda: _env_list("INCLUDE_KEYWORDS"))
+
+    # --- SofaScore sorğuları -------------------------------------------------
+    workers: int = field(default_factory=lambda: int(_env("WORKERS", "2")))
+    min_request_interval: float = field(
+        default_factory=lambda: float(_env("MIN_REQUEST_INTERVAL", "1.0"))
+    )
+    data_dir: str = field(default_factory=lambda: _env("DATA_DIR", "data"))
+
+
+settings = Settings()

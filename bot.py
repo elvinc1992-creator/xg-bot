@@ -1,0 +1,348 @@
+"""
+xG Telegram botu — giriş nöqtəsi.
+
+İşə salma:
+    python bot.py                 # bot daim işləyir: /analiz komandası + gündəlik hesabat (DAILY_TIME)
+    python bot.py --once          # bir dəfə analiz edib abunəçilərə göndərir və çıxır
+                                  # (cron / Windows Task Scheduler / GitHub Actions üçün)
+    python bot.py --once --tarix 2026-12-06 --tarix 2026-12-07
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import threading
+import time
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import BotCommand, Message
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from analyzer import Analyzer, AnalysisResult, parse_date_args
+from cache import Cache
+from config import settings
+from formatter import esc, fmt_num, format_result, split_message
+from sofascore import HAVE_CFFI, SofaScoreClient
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("apscheduler").setLevel(logging.WARNING)
+log = logging.getLogger("bot")
+
+TZ = ZoneInfo(settings.timezone)
+DATA_DIR = Path(settings.data_dir)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+SUBS_FILE = DATA_DIR / "subscribers.json"
+
+cache = Cache(str(DATA_DIR / "cache.sqlite"))
+client = SofaScoreClient(cache, min_interval=settings.min_request_interval)
+analyzer = Analyzer(client, settings)
+
+dp = Dispatcher()
+analysis_lock = asyncio.Lock()
+
+
+# ---- abunəçilər --------------------------------------------------------------
+
+_subs_lock = threading.Lock()
+
+
+def load_subscribers() -> set[int]:
+    with _subs_lock:
+        if not SUBS_FILE.exists():
+            return set()
+        try:
+            return {int(x) for x in json.loads(SUBS_FILE.read_text("utf-8"))}
+        except Exception:
+            log.exception("subscribers.json oxunmadı")
+            return set()
+
+
+def save_subscribers(subs: set[int]) -> None:
+    with _subs_lock:
+        SUBS_FILE.write_text(json.dumps(sorted(subs)), "utf-8")
+
+
+def recipients() -> set[int]:
+    subs = load_subscribers()
+    if settings.chat_id:
+        try:
+            subs.add(int(settings.chat_id))
+        except ValueError:
+            log.warning("TELEGRAM_CHAT_ID rəqəm deyil: %r", settings.chat_id)
+    return subs
+
+
+# ---- köməkçilər --------------------------------------------------------------
+
+def make_bot() -> Bot:
+    if not settings.bot_token:
+        raise SystemExit("TELEGRAM_BOT_TOKEN təyin edilməyib (.env faylına baxın).")
+    return Bot(token=settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+
+def allowed(message: Message) -> bool:
+    if not settings.allowed_user_ids:
+        return True
+    return bool(message.from_user and message.from_user.id in settings.allowed_user_ids)
+
+
+def today_local() -> date:
+    return datetime.now(TZ).date()
+
+
+def help_text(chat_id: int) -> str:
+    daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
+    return (
+        "⚽ <b>xG analiz botu</b>\n\n"
+        f"Bugün, sabah və bazar günü oynanacaq oyunlarda son {settings.scoreless_matches} oyunda "
+        f"qol vura bilməyən, amma son oyununda xG &gt; {fmt_num(settings.xg_threshold)} olan komandaları tapır.\n\n"
+        "<b>Komandalar</b>\n"
+        "/analiz — bugün + sabah + bazar\n"
+        "/analiz bugun | sabah | bazar — ayrı-ayrılıqda\n"
+        "/analiz 2026-12-06 — konkret tarix(lər)\n"
+        "/analiz 3 — növbəti 3 gün\n"
+        f"/abune — gündəlik hesabata abunə ol ({daily})\n"
+        "/abune_legv — abunəlikdən çıx\n"
+        "/ayarlar — cari parametrlər\n"
+        "/kes_temizle — keşi təmizlə (təzə məlumat üçün)\n\n"
+        f"Bu çatın ID-si: <code>{chat_id}</code>"
+    )
+
+
+async def send_long(bot: Bot, chat_id: int, text: str) -> None:
+    for chunk in split_message(text):
+        await bot.send_message(chat_id, chunk)
+
+
+async def _safe_edit(message: Message, text: str) -> None:
+    try:
+        await message.edit_text(text)
+    except TelegramBadRequest:
+        pass  # "message is not modified" və s. — vacib deyil
+    except Exception:
+        log.exception("Status mesajı yenilənmədi")
+
+
+def _log_progress(done: int, total: int, stage: str) -> None:
+    if total == 0 or done == total or done % 25 == 0:
+        log.info("%s: %d/%d", stage, done, total)
+
+
+async def run_analysis(dates: list[date] | None, status: Message | None = None) -> AnalysisResult:
+    """Sinxron analizi ayrıca thread-də işlədir; status mesajını arabir yeniləyir."""
+    loop = asyncio.get_running_loop()
+    last_edit = {"t": 0.0}
+
+    def progress(done: int, total: int, stage: str) -> None:
+        _log_progress(done, total, stage)
+        if status is None:
+            return
+        now = time.monotonic()
+        if now - last_edit["t"] < 15 and not (total and done == total):
+            return
+        last_edit["t"] = now
+        text = f"⏳ {stage}… {done}/{total}" if total else f"⏳ {stage}…"
+        asyncio.run_coroutine_threadsafe(_safe_edit(status, text), loop)
+
+    return await asyncio.to_thread(analyzer.run, dates, progress)
+
+
+# ---- handler-lər -------------------------------------------------------------
+
+@dp.message(CommandStart())
+@dp.message(Command("komek", "help"))
+async def cmd_start(message: Message) -> None:
+    if not allowed(message):
+        await message.answer("⛔ Bu botdan istifadə icazəniz yoxdur.")
+        return
+    await message.answer(help_text(message.chat.id))
+
+
+@dp.message(Command("analiz"))
+async def cmd_analiz(message: Message, command: CommandObject) -> None:
+    if not allowed(message):
+        return
+    try:
+        dates = parse_date_args(command.args, today_local())
+    except ValueError as exc:
+        await message.answer(esc(str(exc)))
+        return
+    if analysis_lock.locked():
+        await message.answer("⏳ Artıq bir analiz gedir, bitməsini gözləyin.")
+        return
+
+    async with analysis_lock:
+        status = await message.answer(
+            "⏳ Analiz başladı… Liqaların sayından asılı olaraq bir neçə dəqiqə çəkə bilər."
+        )
+        try:
+            result = await run_analysis(dates, status)
+            await send_long(message.bot, message.chat.id, format_result(result))
+        except Exception as exc:
+            log.exception("Analiz xətası")
+            await message.answer(f"❌ Xəta: {esc(exc)}")
+        finally:
+            try:
+                await status.delete()
+            except Exception:
+                pass
+
+
+@dp.message(Command("abune"))
+async def cmd_subscribe(message: Message) -> None:
+    if not allowed(message):
+        return
+    subs = load_subscribers()
+    subs.add(message.chat.id)
+    save_subscribers(subs)
+    if settings.daily_time:
+        await message.answer(f"✅ Abunə oldunuz. Hesabat hər gün {settings.daily_time}-da gələcək.")
+    else:
+        await message.answer(
+            "✅ Abunə oldunuz. Amma DAILY_TIME təyin edilməyib — "
+            "ya .env-də DAILY_TIME=09:00 yazın, ya da botu cron ilə `--once` rejimində işlədin."
+        )
+
+
+@dp.message(Command("abune_legv"))
+async def cmd_unsubscribe(message: Message) -> None:
+    if not allowed(message):
+        return
+    subs = load_subscribers()
+    subs.discard(message.chat.id)
+    save_subscribers(subs)
+    await message.answer("Abunəlik ləğv edildi.")
+
+
+@dp.message(Command("ayarlar"))
+async def cmd_settings(message: Message) -> None:
+    if not allowed(message):
+        return
+    s = settings
+    await message.answer(
+        "<b>Cari parametrlər</b>\n"
+        f"xG həddi: {fmt_num(s.xg_threshold)}\n"
+        f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
+        f"Yoldaşlıq oyunları nəzərə alınmır: {'bəli' if s.ignore_friendlies else 'xeyr'}\n"
+        f"Yalnız statistikalı liqalar: {'bəli' if s.only_leagues_with_stats else 'xeyr'}\n"
+        f"Kənar sözlər: {esc(', '.join(s.exclude_keywords) or '—')}\n"
+        f"Yalnız bu liqalar: {esc(', '.join(s.include_keywords) or 'hamısı')}\n"
+        f"Gündəlik hesabat: {s.daily_time or 'söndürülüb'} ({s.timezone})\n"
+        f"Abunəçi sayı: {len(load_subscribers())}\n"
+        f"Paralel sorğu: {s.workers}, fasilə: {s.min_request_interval}s\n"
+        f"curl_cffi: {'var' if HAVE_CFFI else 'yoxdur'}"
+    )
+
+
+@dp.message(Command("kes_temizle"))
+async def cmd_clear_cache(message: Message) -> None:
+    if not allowed(message):
+        return
+    n = cache.clear()
+    await message.answer(f"🧹 Keş təmizləndi ({n} yazı).")
+
+
+# ---- gündəlik hesabat ----------------------------------------------------------
+
+async def daily_job(bot: Bot, dates: list[date] | None = None) -> None:
+    targets = recipients()
+    if not targets:
+        log.warning("Gündəlik hesabat: göndəriləcək chat yoxdur (/abune və ya TELEGRAM_CHAT_ID).")
+        return
+    if analysis_lock.locked():
+        log.warning("Gündəlik hesabat: artıq analiz gedir, bu dəfə ötürülür.")
+        return
+    async with analysis_lock:
+        try:
+            result = await run_analysis(dates)
+        except Exception:
+            log.exception("Gündəlik analiz xətası")
+            for chat_id in targets:
+                try:
+                    await bot.send_message(chat_id, "❌ Gündəlik analiz xəta ilə bitdi, loglara baxın.")
+                except Exception:
+                    log.exception("Xəta mesajı göndərilmədi: %s", chat_id)
+            return
+        text = format_result(result)
+        for chat_id in targets:
+            try:
+                await send_long(bot, chat_id, text)
+            except Exception:
+                log.exception("Hesabat göndərilmədi: %s", chat_id)
+
+
+# ---- giriş nöqtələri ----------------------------------------------------------
+
+async def main_polling() -> None:
+    bot = make_bot()
+    await bot.set_my_commands(
+        [
+            BotCommand(command="analiz", description="xG analizi (bugün, sabah, bazar)"),
+            BotCommand(command="abune", description="Gündəlik hesabata abunə ol"),
+            BotCommand(command="abune_legv", description="Abunəlikdən çıx"),
+            BotCommand(command="ayarlar", description="Cari parametrlər"),
+            BotCommand(command="kes_temizle", description="Keşi təmizlə"),
+            BotCommand(command="komek", description="Kömək"),
+        ]
+    )
+
+    if settings.daily_time:
+        try:
+            hh, mm = (int(x) for x in settings.daily_time.split(":"))
+        except ValueError:
+            raise SystemExit(f"DAILY_TIME formatı səhvdir: {settings.daily_time!r} (nümunə: 09:00)")
+        scheduler = AsyncIOScheduler(timezone=settings.timezone)
+        scheduler.add_job(
+            daily_job, CronTrigger(hour=hh, minute=mm), args=[bot], misfire_grace_time=3600
+        )
+        scheduler.start()
+        log.info("Gündəlik hesabat planlaşdırıldı: %02d:%02d %s", hh, mm, settings.timezone)
+
+    log.info("Bot işə düşdü (curl_cffi: %s)", "var" if HAVE_CFFI else "yoxdur")
+    await bot.delete_webhook(drop_pending_updates=True)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await bot.session.close()
+
+
+async def main_once(dates: list[date] | None) -> None:
+    if not recipients():
+        log.warning("Göndəriləcək chat yoxdur — nəticə ekrana yazılır.")
+        result = await run_analysis(dates)
+        print(format_result(result))
+        return
+    bot = make_bot()
+    try:
+        await daily_job(bot, dates)
+    finally:
+        await bot.session.close()
+
+
+def _parse_cli() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="xG Telegram botu")
+    parser.add_argument("--once", action="store_true", help="bir dəfə analiz et, göndər və çıx")
+    parser.add_argument(
+        "--tarix", action="append", default=[], metavar="YYYY-MM-DD",
+        help="--once üçün konkret tarix (bir neçə dəfə yazmaq olar); boşdursa bugün+sabah+bazar",
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = _parse_cli()
+    if args.once:
+        chosen = [date.fromisoformat(d) for d in args.tarix] or None
+        asyncio.run(main_once(chosen))
+    else:
+        asyncio.run(main_polling())
