@@ -223,16 +223,18 @@ class SofaScoreClient:
                     events[ev_id] = ev
         return list(events.values())
 
-    def team_last_events(self, team_id: int) -> list[dict]:
-        """Komandanın BİTMİŞ son oyunları — ən yenisi birinci."""
-        data = self._get_cached(f"/team/{team_id}/events/last/0", TTL_TEAM)
-        finished = [
-            ev
-            for ev in data.get("events") or []
-            if (ev.get("status") or {}).get("type") == "finished"
-        ]
-        finished.sort(key=lambda ev: ev.get("startTimestamp") or 0, reverse=True)
-        return finished
+    def team_last_events(self, team_id: int, min_count: int = 2, max_pages: int = 4) -> list[dict]:
+        """Komandanın BİTMİŞ son oyunları — ən yenisi birinci. min_count-a çatana qədər növbəti səhifələr də çəkilir."""
+        finished: dict[int, dict] = {}
+        for page in range(max_pages):
+            data = self._get_cached(f"/team/{team_id}/events/last/{page}", TTL_TEAM)
+            for ev in data.get("events") or []:
+                if (ev.get("status") or {}).get("type") == "finished" and ev.get("id") is not None:
+                    finished[ev["id"]] = ev
+            if len(finished) >= min_count or not data.get("hasNextPage"):
+                break
+        events = sorted(finished.values(), key=lambda ev: ev.get("startTimestamp") or 0, reverse=True)
+        return events
 
     def event_statistics(self, event_id: int) -> Optional[dict]:
         """Oyun statistikası; yoxdursa None (404 da keşlənir ki, təkrar soruşulmasın)."""

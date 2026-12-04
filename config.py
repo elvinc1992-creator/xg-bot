@@ -44,7 +44,21 @@ class Settings:
     daily_time: str = field(default_factory=lambda: _env("DAILY_TIME"))
     timezone: str = field(default_factory=lambda: _env("TIMEZONE", "Asia/Baku"))
 
-    # --- Analiz meyarları ----------------------------------------------------
+    # --- Ekranlar ----------------------------------------------------------------
+    screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", True))
+    screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", True))
+
+    # --- Seriya ekranı: son N oyun ardıcıl "qol-qol yox" və bu, son K oyundakı maksimumdur ---
+    streak_min: int = field(default_factory=lambda: int(_env("STREAK_MIN", "3")))
+    streak_lookback: int = field(default_factory=lambda: int(_env("STREAK_LOOKBACK", "30")))
+    # Seriyanı qiymətləndirmək üçün komandanın ən azı neçə oyunu olmalıdır
+    streak_min_matches: int = field(default_factory=lambda: int(_env("STREAK_MIN_MATCHES", "10")))
+    # true olsa: əvvəl də eyni uzunluqda (bitmiş) seriya olmalıdır — "tavan" artıq görünüb
+    streak_require_previous: bool = field(
+        default_factory=lambda: _env_bool("STREAK_REQUIRE_PREVIOUS", False)
+    )
+
+    # --- xG ekranı meyarları ---------------------------------------------------
     xg_threshold: float = field(default_factory=lambda: float(_env("XG_THRESHOLD", "1.0")))
     scoreless_matches: int = field(default_factory=lambda: int(_env("SCORELESS_MATCHES", "2")))
     ignore_friendlies: bool = field(default_factory=lambda: _env_bool("IGNORE_FRIENDLIES", False))

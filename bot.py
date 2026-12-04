@@ -33,7 +33,7 @@ from analyzer import Analyzer, AnalysisResult, parse_date_args
 from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
-from formatter import esc, fmt_num, format_result, split_message
+from formatter import esc, fmt_num, format_reports, split_message
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -129,7 +129,7 @@ def help_text(chat_id: int) -> str:
         f"Bugün, sabah və bazar günü oynanacaq oyunlarda son {settings.scoreless_matches} oyunda "
         f"qol vura bilməyən, amma son oyununda xG &gt; {fmt_num(settings.xg_threshold)} olan komandaları tapır.\n\n"
         "<b>Komandalar</b>\n"
-        "/analiz — bugün + sabah + bazar\n"
+        "/analiz — bugün + sabah + bazar (xG və seriya ekranları)\n"
         "/analiz bugun | sabah | bazar — ayrı-ayrılıqda\n"
         "/analiz 2026-12-06 — konkret tarix(lər)\n"
         "/analiz 3 — növbəti 3 gün\n"
@@ -144,6 +144,11 @@ def help_text(chat_id: int) -> str:
 async def send_long(bot: Bot, chat_id: int, text: str) -> None:
     for chunk in split_message(text):
         await bot.send_message(chat_id, chunk)
+
+
+async def send_reports(bot: Bot, chat_id: int, result: AnalysisResult) -> None:
+    for text in format_reports(result):
+        await send_long(bot, chat_id, text)
 
 
 async def _safe_edit(message: Message, text: str) -> None:
@@ -209,7 +214,7 @@ async def cmd_analiz(message: Message, command: CommandObject) -> None:
         )
         try:
             result = await run_analysis(dates, status)
-            await send_long(message.bot, message.chat.id, format_result(result))
+            await send_reports(message.bot, message.chat.id, result)
         except Exception as exc:
             log.exception("Analiz xətası")
             await message.answer(f"❌ Xəta: {esc(exc)}")
@@ -257,6 +262,9 @@ async def cmd_settings(message: Message) -> None:
         f"Mənbə: {source}\n"
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
+        f"Ekranlar: xG {'açıq' if s.screen_xg else 'bağlı'}, seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
+        f"Seriya: ≥{s.streak_min} ardıcıl qol-qol yox, son {s.streak_lookback} oyunda maksimum olmalı"
+        f"{', əvvəl də olmalı' if s.streak_require_previous else ''}\n"
         f"Yoldaşlıq oyunları nəzərə alınmır: {'bəli' if s.ignore_friendlies else 'xeyr'}\n"
         f"Yalnız statistikalı liqalar: {'bəli' if s.only_leagues_with_stats else 'xeyr'}\n"
         f"Kənar sözlər: {esc(', '.join(s.exclude_keywords) or '—')}\n"
@@ -298,11 +306,10 @@ async def daily_job(bot: Bot, dates: list[date] | None = None) -> bool:
                 except Exception:
                     log.exception("Xəta mesajı göndərilmədi: %s", chat_id)
             return False
-        text = format_result(result)
         ok = True
         for chat_id in targets:
             try:
-                await send_long(bot, chat_id, text)
+                await send_reports(bot, chat_id, result)
             except Exception:
                 ok = False
                 log.exception("Hesabat göndərilmədi: %s", chat_id)
@@ -348,7 +355,7 @@ async def main_once(dates: list[date] | None) -> bool:
     if not recipients():
         log.warning("Göndəriləcək chat yoxdur — nəticə ekrana yazılır.")
         result = await run_analysis(dates)
-        print(format_result(result))
+        print("\n\n".join(format_reports(result)))
         return True
     bot = make_bot()
     try:

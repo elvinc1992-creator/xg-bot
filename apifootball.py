@@ -272,7 +272,8 @@ class ApiFootballClient:
             log.info("Nəticə hovuzu: son %d gün, %d komanda", self.past_days, len(self._pool))
             return self._pool
 
-    def team_last_events(self, team_id: int) -> list[dict]:
+    def team_last_events(self, team_id: int, min_count: int = 2) -> list[dict]:
+        """Komandanın hovuzdakı (son PAST_DAYS gün) bitmiş oyunları — ən yenisi birinci. min_count burada lazım deyil."""
         return list(self._ensure_pool().get(team_id, []))
 
     # ---- xG ---------------------------------------------------------------------

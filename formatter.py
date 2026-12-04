@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, PastMatch, TeamCheck
+from analyzer import AnalysisResult, PastMatch, StreakCheck, TeamCheck, btts_no
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -75,6 +75,63 @@ def format_result(res: AnalysisResult) -> str:
 
     lines += ["", f"⏱ {res.duration_sec:.0f} san · {res.requests_made} sorğu"]
     return "\n".join(lines)
+
+
+def _streak_block(c: StreakCheck) -> list[str]:
+    prev = f", əvvəl {c.previous_at_max} dəfə" if c.previous_at_max else ", ilk dəfə"
+    lines = [
+        f"   🔁 <b>{esc(c.team_name)}</b> — {c.current} oyun ardıcıl qol-qol yox "
+        f"(son {c.evaluated} oyunda maksimum {c.longest}{prev})"
+    ]
+    for p in c.matches[:c.current]:
+        mark = "✖" if btts_no(p) else "✔"
+        lines.append(f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {mark}")
+    return lines
+
+
+def format_streak(res: AnalysisResult) -> str:
+    dates_txt = ", ".join(f"{d:%d.%m} {AZ_DAYS[d.weekday()]}" for d in res.dates)
+    flagged_ids = {c.team_id for m in res.streak_matches for c in m.streak_flags}
+    lines = [
+        f"🔁 <b>Seriya analizi (qol-qol yox)</b> — {dates_txt}",
+        f"Meyar: son ≥{res.streak_min} oyun ardıcıl qol-qol olmayıb və bu seriya komandanın "
+        f"son {res.streak_lookback} oyundakı maksimumuna bərabərdir",
+        f"Yoxlanıldı: {res.events_checked} oyun, {res.streak_teams_evaluated} komanda · uyğun: <b>{len(flagged_ids)}</b>",
+    ]
+    if res.streak_errors:
+        lines.append(f"⚠️ {res.streak_errors} komanda xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.streak_matches:
+        lines += ["", "Meyara uyğun komanda tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.streak_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            ids = {c.team_id for c in m.streak_flags}
+            home = f"<b>{esc(m.home_name)}</b>" if m.home_id in ids else esc(m.home_name)
+            away = f"<b>{esc(m.away_name)}</b>" if m.away_id in ids else esc(m.away_name)
+            lines.append(f"⚽ {m.start:%H:%M}  {home} — {away}")
+            for c in m.streak_flags:
+                lines += _streak_block(c)
+    return "\n".join(lines)
+
+
+def format_reports(res: AnalysisResult) -> list[str]:
+    """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
+    reports: list[str] = []
+    if res.screen_xg:
+        reports.append(format_result(res))
+    if res.screen_streak:
+        reports.append(format_streak(res))
+    return reports
 
 
 def split_message(text: str, limit: int = TG_LIMIT) -> list[str]:

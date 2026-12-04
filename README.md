@@ -1,11 +1,14 @@
 # ⚽ xG Telegram botu
 
-Bugün, sabah və bazar günü oynanacaq futbol oyunlarını (bütün liqalar) analiz edir və bu meyara
-uyğun komandaların siyahısını Telegram-a göndərir:
+Bugün, sabah və bazar günü oynanacaq futbol oyunlarını (bütün liqalar) analiz edir və iki "ekran"ın
+nəticəsini Telegram-a göndərir (hər biri ayrıca mesaj):
 
-> **son 2 oyunda qol vurmayıb** və **son oyunda xG (expected goals) > 1.0**
+1. **xG ekranı** — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG (expected goals) > 1.0**
+2. **Seriya ekranı** — komandanın son oyunları ardıcıl **"qol-qol yox"** olub (ən azı bir tərəf 0 vurub),
+   seriya **≥ 3** oyundur və komandanın **son 30 oyundakı (bütün turnirlər) maksimumuna bərabərdir** —
+   yəni komanda heç vaxt bundan uzun seriya yaşamayıb, "tavan"dadır.
 
-Nümunə hesabat:
+Nümunə hesabat (xG ekranı):
 
 ```
 📊 xG analizi — 04.12 Cümə, 05.12 Şənbə, 06.12 Bazar
@@ -19,6 +22,23 @@ Yoxlanıldı: 812 oyun, 1531 komanda · qolsuz: 97 · uyğun: 14
    🎯 Chelsea — son 2 oyunda qolsuz, son oyunda xG 1.45
       • 30.11  Chelsea 0:1 Liverpool  ·  xG 1.45
       • 26.11  Tottenham 0:0 Chelsea  ·  xG 1.10
+```
+
+Seriya ekranı:
+
+```
+🔁 Seriya analizi (qol-qol yox) — 04.12 Cümə, 05.12 Şənbə, 06.12 Bazar
+Meyar: son ≥3 oyun ardıcıl qol-qol olmayıb və bu seriya komandanın son 30 oyundakı maksimumuna bərabərdir
+Yoxlanıldı: 812 oyun, 1402 komanda · uyğun: 9
+
+📅 Şənbə, 05.12.2026
+
+🏆 England · Premier League
+⚽ 18:00  Arsenal — Chelsea
+   🔁 Arsenal — 3 oyun ardıcıl qol-qol yox (son 30 oyunda maksimum 3, əvvəl 1 dəfə)
+      • 30.11  Arsenal 2:0 Wolves  ✖
+      • 26.11  Villa 0:0 Arsenal  ✖
+      • 22.11  Arsenal 1:0 Tottenham  ✖
 ```
 
 ---
@@ -97,9 +117,14 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 |---|---|---|
 | `DATA_PROVIDER` | `apifootball` | `apifootball` və ya `sofascore` |
 | `API_FOOTBALL_KEY` | — | dashboard.api-football.com açarı |
-| `API_FOOTBALL_INTERVAL` | `3.0` | sorğular arası fasilə (san); Pro planda `0.5` |
-| `PAST_DAYS` | `21` | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu) |
-| `MAX_REQUESTS_PER_RUN` | `90` | bir işləmədə sorğu həddi (pulsuz planın gündəlik 100-ü üçün) |
+| `API_FOOTBALL_INTERVAL` | `0.4` (yml) | sorğular arası fasilə (san); pulsuz planda `3.0` |
+| `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
+| `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
+| `SCREEN_XG` / `SCREEN_STREAK` | `true` / `true` | ekranları açıb-bağlamaq |
+| `STREAK_MIN` | `3` | seriya ekranı: hazırkı ardıcıl "qol-qol yox" sayı ən azı bu qədər |
+| `STREAK_LOOKBACK` | `30` | seriya ekranı: maksimum son neçə oyunda hesablansın (bütün turnirlər) |
+| `STREAK_MIN_MATCHES` | `10` | bundan az oyunu olan komanda seriya ekranında qiymətləndirilmir |
+| `STREAK_REQUIRE_PREVIOUS` | `false` | `true`: əvvəl də eyni uzunluqda bitmiş seriya olmalıdır |
 | `XG_THRESHOLD` | `1.0` | son oyunda xG bu həddən **böyük** olmalıdır |
 | `SCORELESS_MATCHES` | `2` | neçə ardıcıl oyunda 0 qol |
 | `IGNORE_FRIENDLIES` | `false` | `true` olsa yoldaşlıq oyunları sayılmır |
@@ -124,6 +149,14 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 Keş (`data/cache.sqlite`) köhnə günlərin nəticələrini 7 gün, xG-ləri 30 gün saxlayır; GitHub Actions-da
 `actions/cache` ilə işləmələr arasında qorunur. Nəticədə ilk gün ~25 + xG sorğuları, sonrakı günlər adətən 10–30.
 Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu Telegram-a yazır.
+
+### Seriya ekranı necə hesablanır
+
+Komandanın son `STREAK_LOOKBACK` (30) bitmiş oyunu (liqa, kubok, Avropa — hamısı) götürülür. Hər oyun üçün
+"qol-qol yox" = ən azı bir tərəf 0 vurub (2:0, 0:0, 0:1 — bəli; 1:1, 2:1 — xeyr). Hazırkı seriya (ən son oyundan
+geriyə ardıcıl "qol-qol yox" sayı) və pəncərədəki ən uzun seriya hesablanır. Şərt: hazırkı seriya ≥ `STREAK_MIN`
+**və** ən uzun seriyaya bərabərdir. Hesabatda əvvəl neçə dəfə eyni uzunluqda seriya olduğu da yazılır
+("əvvəl 2 dəfə" — tavan artıq iki dəfə görünüb; "ilk dəfə" — bu, pəncərədəki ilk belə seriyadır).
 
 ## 7. Testlər
 
