@@ -40,6 +40,10 @@ TTL_PAST = 7 * 24 * 60 * 60      # köhnə günlərin nəticələri dəyişmir
 TTL_RECENT = 3 * 60 * 60         # dünən / bugün — oyunlar hələ bitə bilər
 TTL_FUTURE = 60 * 60             # gələcək günlərin cədvəli
 TTL_XG = 30 * 24 * 60 * 60       # bitmiş oyunun statistikası
+TTL_LEAGUE_YES = 30 * 24 * 60 * 60   # "bu liqada xG var" yaddaşı
+TTL_LEAGUE_NO = 10 * 24 * 60 * 60    # "bu liqada xG yoxdur" — arabir yenidən yoxlanır
+TTL_PLAN = 30 * 24 * 60 * 60         # "pulsuz planda ids yoxdur" yaddaşı
+STATS_SETTLE_SEC = 6 * 60 * 60       # oyun bitəndən 6 saat sonra statistikanın yoxluğu "liqada yoxdur" sayılır
 
 FINISHED = {"FT", "AET", "PEN"}
 NOT_STARTED = {"NS", "TBD"}
@@ -157,9 +161,13 @@ class ApiFootballClient:
         self._session = requests.Session()
         self._session.headers.update({"x-apisports-key": api_key, "Accept": "application/json"})
         self._pool: Optional[dict[int, list[dict]]] = None
+        self._event_index: dict[int, dict] = {}
         self._pool_lock = threading.Lock()
         self._xg: dict[int, Optional[tuple[float, float]]] = {}
         self._xg_lock = threading.Lock()
+        # Pulsuz planda /fixtures?ids= (20 oyun bir sorğuda) işləmir — bir dəfə öyrənib yadda saxlayırıq
+        plan_hit = self.cache.get("af:batch_supported")
+        self.batch_supported: Optional[bool] = None if plan_hit is None else bool(plan_hit.get("ok"))
 
     # ---- aşağı səviyyə ------------------------------------------------------
 
@@ -258,6 +266,8 @@ class ApiFootballClient:
                     pool[ev["awayTeam"]["id"]].append(ev)
             for evs in pool.values():
                 evs.sort(key=lambda e: e.get("startTimestamp") or 0, reverse=True)
+                for ev in evs:
+                    self._event_index[ev["id"]] = ev
             self._pool = dict(pool)
             log.info("Nəticə hovuzu: son %d gün, %d komanda", self.past_days, len(self._pool))
             return self._pool
@@ -271,10 +281,49 @@ class ApiFootballClient:
         if self.request_count >= self.max_requests:
             log.warning("Bu işləmə üçün sorğu həddi (%d) doldu — qalan xG-lər soruşulmur", self.max_requests)
             return False
+        if self.remaining_today is not None and self.remaining_today <= 1:
+            log.warning("Gündəlik sorğu limiti bitmək üzrədir — qalan xG-lər soruşulmur")
+            return False
         return True
 
+    # ---- liqa üzrə xG əhatəsi yaddaşı ------------------------------------------------
+
+    def _event_in_pool(self, event_id: int) -> Optional[dict]:
+        return self._event_index.get(event_id)
+
+    def _league_of(self, event_id: int) -> Optional[int]:
+        ev = self._event_in_pool(event_id)
+        return (ev["tournament"]["uniqueTournament"] or {}).get("id") if ev else None
+
+    def league_has_xg(self, league_id: Optional[int]) -> Optional[bool]:
+        """True / False — əvvəlki sorğulardan öyrənilib; None — hələ bilinmir (və ya 1 dəfə tapılmayıb)."""
+        if league_id is None:
+            return None
+        hit = self.cache.get(f"af:league_xg:{league_id}")
+        if hit is None:
+            return None
+        if hit.get("xg"):
+            return True
+        return False if hit.get("misses", 0) >= 2 else None
+
+    def _learn_league(self, league_id: Optional[int], ev: Optional[dict], xg) -> None:
+        if league_id is None:
+            return
+        if xg is not None:
+            self.cache.set(f"af:league_xg:{league_id}", {"xg": True}, TTL_LEAGUE_YES)
+            return
+        # Statistika oyun bitəndən bir müddət sonra gəlir; çox təzə oyundan mənfi nəticə çıxarmırıq
+        start = (ev or {}).get("startTimestamp") or 0
+        if start and self.now_fn().timestamp() - start < STATS_SETTLE_SEC + 2 * 60 * 60:
+            return
+        hit = self.cache.get(f"af:league_xg:{league_id}") or {}
+        if hit.get("xg"):
+            return                                   # liqada xG var — bir oyunun boşluğu fikri dəyişmir
+        misses = int(hit.get("misses", 0)) + 1       # 2 ayrı oyunda tapılmayanda "yoxdur" sayılır
+        self.cache.set(f"af:league_xg:{league_id}", {"xg": False, "misses": misses}, TTL_LEAGUE_NO)
+
     def prefetch_xg(self, event_ids: list[int]) -> None:
-        """xG-ləri 20-20 bir sorğu ilə öncədən çəkir (analizator çağırır)."""
+        """xG-ləri öncədən çəkir: mümkünsə 20-20 bir sorğu ilə, pulsuz planda tək-tək (analizator çağırır)."""
         missing: list[int] = []
         for fid in dict.fromkeys(event_ids):
             if fid in self._xg:
@@ -284,6 +333,26 @@ class ApiFootballClient:
                 self._xg[fid] = None if hit == _NONE_MARKER else (hit[0], hit[1])
             else:
                 missing.append(fid)
+        if not missing:
+            return
+        if self.batch_supported is not False:
+            try:
+                self._prefetch_batch(missing)
+                if self.batch_supported is None:
+                    self.batch_supported = True
+                    self.cache.set("af:batch_supported", {"ok": True}, TTL_PLAN)
+                return
+            except ApiFootballError as exc:
+                text = str(exc).lower()
+                if "ids" in text and "plan" in text:
+                    self.batch_supported = False
+                    self.cache.set("af:batch_supported", {"ok": False}, TTL_PLAN)
+                    log.info("Pulsuz planda 'ids' parametri yoxdur — xG tək-tək soruşulacaq")
+                else:
+                    raise
+        self._prefetch_single(missing)
+
+    def _prefetch_batch(self, missing: list[int]) -> None:
         for i in range(0, len(missing), 20):
             chunk = missing[i:i + 20]
             if not self._budget_left():
@@ -298,10 +367,31 @@ class ApiFootballClient:
                 if "statistics" not in f:          # bu formada statistika gəlmirsə, tək-tək soruşulacaq
                     continue
                 home_id = ((f.get("teams") or {}).get("home") or {}).get("id")
-                self._store_xg(fid, xg_from_statistics(f.get("statistics"), home_id))
+                xg = xg_from_statistics(f.get("statistics"), home_id)
+                self._store_xg(fid, xg)
+                self._learn_league((f.get("league") or {}).get("id"), self._event_in_pool(fid), xg)
             for fid in chunk:
                 if fid not in seen:
                     self._store_xg(fid, None)
+
+    def _prefetch_single(self, missing: list[int]) -> None:
+        """Tək-tək: əvvəl xG-si bilinən liqalar, sonra naməlum liqalar; xG-siz liqalara sorğu getmir."""
+        known_yes, unknown = [], []
+        for fid in missing:
+            status = self.league_has_xg(self._league_of(fid))
+            if status is True:
+                known_yes.append(fid)
+            elif status is None:
+                unknown.append(fid)
+            else:
+                self._store_xg(fid, None)            # liqada xG yoxdur — sorğusuz
+        skipped = len(missing) - len(known_yes) - len(unknown)
+        if skipped:
+            log.info("%d oyun xG-siz liqadadır — sorğu göndərilmir", skipped)
+        for fid in known_yes + unknown:
+            if not self._budget_left():
+                break
+            self.event_xg(fid)
 
     def _store_xg(self, fid: int, xg: Optional[tuple[float, float]]) -> None:
         with self._xg_lock:
@@ -314,23 +404,21 @@ class ApiFootballClient:
         hit = self.cache.get(f"af:xg:{event_id}")
         if hit is not None:
             return None if hit == _NONE_MARKER else (hit[0], hit[1])
+        league_id = self._league_of(event_id)
+        if self.league_has_xg(league_id) is False:
+            self._store_xg(event_id, None)           # bilinən: bu liqada xG yoxdur
+            return None
         if not self._budget_left():
             return None
-        # ehtiyat yol: tək oyunun statistikası (batch cavabında 'statistics' olmayanda)
         raw = self._request("/fixtures/statistics", {"fixture": event_id})
-        home_id = self._home_id_for(event_id)
+        ev = self._event_in_pool(event_id)
+        home_id = ev["homeTeam"]["id"] if ev else None
         if home_id is None and raw:
             home_id = ((raw[0] or {}).get("team") or {}).get("id")   # API ev sahibini birinci qaytarır
         xg = xg_from_statistics(raw, home_id) if home_id is not None else None
         self._store_xg(event_id, xg)
+        self._learn_league(league_id, ev, xg)
         return xg
-
-    def _home_id_for(self, event_id: int) -> Optional[int]:
-        for evs in (self._pool or {}).values():
-            for ev in evs:
-                if ev["id"] == event_id:
-                    return ev["homeTeam"]["id"]
-        return None
 
 
 # ---- əl ilə yoxlama -----------------------------------------------------------
@@ -363,11 +451,11 @@ def _cli(argv: list[str]) -> None:
                   e["tournament"]["name"], ":", e["homeTeam"]["name"], "-", e["awayTeam"]["name"])
     elif cmd == "xg" and arg:
         events = [e for e in client.fixtures_by_date(arg) if e["status"]["type"] == "finished"]
-        # hər liqadan bir oyun, ən çox 20 — bir sorğu
+        # hər liqadan bir oyun, ən çox 10 (pulsuz planda hər biri 1 sorğu)
         sample: dict = {}
         for e in events:
             lg = (e["tournament"]["category"]["name"], e["tournament"]["name"])
-            if lg not in sample and len(sample) < 20:
+            if lg not in sample and len(sample) < 10:
                 sample[lg] = e["id"]
         client.prefetch_xg(list(sample.values()))
         for lg, fid in sample.items():

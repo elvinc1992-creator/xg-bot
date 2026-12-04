@@ -29,7 +29,7 @@ Yoxlanıldı: 812 oyun, 1531 komanda · qolsuz: 97 · uyğun: 14
 |---|---|---|
 | Nədir | Rəsmi API (dashboard.api-football.com), açar lazımdır | Saytın qeyri-rəsmi API-si, açar lazım deyil |
 | Haradan işləyir | Hər yerdən — GitHub Actions, VPS, ev | **Yalnız ev internetindən**; server IP-lərini (GitHub, VPS) bloklayır |
-| Qiymət | Pulsuz plan: 100 sorğu/gün (bir analiz ≈ 30 sorğu). Pro ~$19/ay: 7 500/gün | Pulsuz |
+| Qiymət | Pulsuz plan: 100 sorğu/gün (ilk analiz ≈ 25 + hər qolsuz komanda üçün 1; sonrakı günlər keşlə 10–30). Pro ~$19/ay: 7 500/gün | Pulsuz |
 | xG əhatəsi | Əsas liqalar; kiçik liqalarda ola bilməz | Geniş |
 | Sürət | ~2–3 dəqiqə (sorğu sayı azdır) | 5–20 dəqiqə (hər komanda üçün ayrı sorğu) |
 
@@ -113,13 +113,17 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 1. Hədəf günlərin oyunları: **gün başına 1 sorğu** (bütün liqalar bir cavabda).
 2. Son `PAST_DAYS` günün nəticələri çəkilib yerli "hovuz" qurulur (gün başına 1 sorğu) — komandaların son
    oyunları buradan tapılır, komanda başına sorğu yoxdur.
-3. Son 2 oyunu qolsuz komandaların son oyunlarının statistikası **20 oyun = 1 sorğu** ilə gəlir, xG oxunur.
+3. Son 2 oyunu qolsuz komandaların son oyunlarının statistikası çəkilir, xG oxunur. Pro planda 20 oyun = 1 sorğu
+   (`ids` parametri); **pulsuz planda `ids` yoxdur** — hər oyun 1 sorğudur. Ona görə:
+   * sorğular ən yaxın oyunlardan başlayır;
+   * hansı liqada xG olmadığı öyrənilir (2 ayrı oyunda tapılmayanda) və o liqalara 10 gün sorğu getmir;
+   * `MAX_REQUESTS_PER_RUN` dolanda qalanlar soruşulmur (hesabatda "xG məlumatı yoxdur" sayı artır).
 4. Uyğun gələnlərin əvvəlki qolsuz oyunlarının xG-si də (göstərmək üçün) eyni qayda ilə çəkilir.
 5. Nəticə tarixə → liqaya görə qruplaşdırılıb göndərilir (4096 simvol limitinə görə lazım olsa bir neçə mesaj).
 
-Cəmi ≈ 3 + 21 + 5–8 ≈ **30 sorğu**. `MAX_REQUESTS_PER_RUN` dolanda qalan xG-lər soruşulmur və hesabatda
-"xG məlumatı yoxdur" sayı artır. Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu
-Telegram-a yazır.
+Keş (`data/cache.sqlite`) köhnə günlərin nəticələrini 7 gün, xG-ləri 30 gün saxlayır; GitHub Actions-da
+`actions/cache` ilə işləmələr arasında qorunur. Nəticədə ilk gün ~25 + xG sorğuları, sonrakı günlər adətən 10–30.
+Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu Telegram-a yazır.
 
 ## 7. Testlər
 

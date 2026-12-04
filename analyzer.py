@@ -248,8 +248,10 @@ class Analyzer:
             if m is None:
                 continue
             upcoming.append(m)
-            teams[m.home_id] = m.home_name
-            teams[m.away_id] = m.away_name
+        upcoming.sort(key=lambda m: m.start)          # ən yaxın oyunlar birinci
+        for m in upcoming:
+            teams.setdefault(m.home_id, m.home_name)
+            teams.setdefault(m.away_id, m.away_name)
         return upcoming, teams
 
     def _passes_filters(self, ev: dict) -> bool:
@@ -331,7 +333,9 @@ class Analyzer:
                 result = TeamCheck(team_id=team_id, team_name=teams[team_id], last_matches=[], error=str(result))
             checks[team_id] = result
 
-        scoreless = [c for c in checks.values() if c.scoreless]
+        order = {team_id: i for i, team_id in enumerate(teams)}
+        scoreless = sorted((c for c in checks.values() if c.scoreless),
+                           key=lambda c: order.get(c.team_id, len(order)))
         self._prefetch([c.last_matches[0] for c in scoreless])
         for c, result in self._parallel(self._fill_last_xg, scoreless, progress, "xG yoxlanılır"):
             if isinstance(result, Exception):
