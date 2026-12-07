@@ -59,15 +59,17 @@ class Settings:
     # --- "BTTS nəticələri" ekranı ----------------------------------------------------
     # Hər şərt üçün 0 = şərt tətbiq olunmur.
     # Ev sahibi: son N oyunda qol vurmayıb / son N oyunda qol-qol olmayıb / son M oyunda məğlub / qələbə əmsalı < X
-    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "2")))
-    btts_home_no_btts: int = field(default_factory=lambda: int(_env("BTTS_HOME_NO_BTTS", "0")))
+    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "0")))
+    btts_home_no_btts: int = field(default_factory=lambda: int(_env("BTTS_HOME_NO_BTTS", "3")))
     btts_home_lost: int = field(default_factory=lambda: int(_env("BTTS_HOME_LOST", "1")))
-    btts_home_max_odds: float = field(default_factory=lambda: float(_env("BTTS_HOME_MAX_ODDS", "1.8")))
-    # Qonaq: eyni şərtlər
-    btts_away_scoreless: int = field(default_factory=lambda: int(_env("BTTS_AWAY_SCORELESS", "3")))
+    btts_home_max_odds: float = field(default_factory=lambda: float(_env("BTTS_HOME_MAX_ODDS", "2.2")))
+    btts_home_min_xg: float = field(default_factory=lambda: float(_env("BTTS_HOME_MIN_XG", "0")))
+    # Qonaq: eyni şərtlər + son oyunda xG > X
+    btts_away_scoreless: int = field(default_factory=lambda: int(_env("BTTS_AWAY_SCORELESS", "2")))
     btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "0")))
-    btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "0")))
-    btts_away_max_odds: float = field(default_factory=lambda: float(_env("BTTS_AWAY_MAX_ODDS", "6")))
+    btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "2")))
+    btts_away_max_odds: float = field(default_factory=lambda: float(_env("BTTS_AWAY_MAX_ODDS", "8")))
+    btts_away_min_xg: float = field(default_factory=lambda: float(_env("BTTS_AWAY_MIN_XG", "1.0")))
     # Qarşılıqlı son N oyunun ən azı M-i qol-qol ilə bitib
     btts_h2h_last: int = field(default_factory=lambda: int(_env("BTTS_H2H_LAST", "5")))
     btts_h2h_min: int = field(default_factory=lambda: int(_env("BTTS_H2H_MIN", "2")))

@@ -175,6 +175,8 @@ class BttsCheck:
     away_ok: bool = False
     odds_ok: bool = False
     odds_missing: bool = False       # forma keçib, amma əmsal tapılmayıb
+    xg_ok: bool = False
+    xg_missing: bool = False         # forma + əmsal keçib, amma son oyunun xG-si tapılmayıb
     h2h_ok: bool = False
     h2h_btts: int = 0
     flagged: bool = False
@@ -221,6 +223,7 @@ class AnalysisResult:
     btts_matches: list[UpcomingMatch] = field(default_factory=list)
     btts_candidates: int = 0          # ev sahibi + qonaq forma şərtləri keçən oyunlar
     btts_odds_missing: int = 0        # forma keçib, əmsal tapılmayıb
+    btts_xg_missing: int = 0          # son oyunun xG-si tapılmayıb
     btts_errors: int = 0
     screen_btts: bool = False
 
@@ -371,6 +374,7 @@ class Analyzer:
             btts_matches=sorted((m for m in upcoming if m.btts and m.btts.flagged), key=sort_key),
             btts_candidates=sum(1 for m in upcoming if m.btts and m.btts.home_ok and m.btts.away_ok),
             btts_odds_missing=sum(1 for m in upcoming if m.btts and m.btts.odds_missing),
+            btts_xg_missing=sum(1 for m in upcoming if m.btts and m.btts.xg_missing),
             btts_errors=sum(1 for m in upcoming if m.btts and m.btts.error),
             screen_btts=s.screen_btts,
         )
@@ -423,6 +427,21 @@ class Analyzer:
         else:
             check.odds_ok = True
         if not check.odds_ok:
+            return check
+
+        # Son oyunun xG-si (yalnız şərt qoyulubsa soruşulur; 1 sorğu / komanda)
+        check.xg_ok = True
+        for past, min_xg in ((home_past, s.btts_home_min_xg), (away_past, s.btts_away_min_xg)):
+            if min_xg <= 0:
+                continue
+            last = past[0]
+            self._fill_xg(last)
+            if last.xg_for is None:
+                check.xg_missing = True
+                check.xg_ok = False
+            elif last.xg_for <= min_xg:
+                check.xg_ok = False
+        if not check.xg_ok:
             return check
 
         h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.btts_h2h_last, event_id=m.event_id)

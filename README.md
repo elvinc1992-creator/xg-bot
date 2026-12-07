@@ -5,12 +5,12 @@ analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekr
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
 1. **BTTS nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
-   * **ev sahibi** son 2 oyunda qol vurmayıb, son oyunda məğlub olub **və** qələbə əmsalı < 1.8;
-   * **qonaq** son 3 oyunda qol vurmayıb **və** qələbə əmsalı < 6;
+   * **ev sahibi** son 3 oyunda qol-qol oynamayıb, son oyunda məğlub olub **və** qələbə əmsalı < 2.2;
+   * **qonaq** son 2 oyunda qol vurmayıb və məğlub olub, qələbə əmsalı < 8 **və** son oyunda xG > 1;
    * **aralarındakı son 5 oyunun** ən azı 2-si qol-qol ilə bitib.
    Komanda forması bütün turnirlər üzrədir; əmsallar API-Football-un `/odds` endpoint-indən (Bet365, yoxdursa
-   növbəti bukmeker, heç biri yoxdursa ortalama); rəqəmlərin hamısı parametrdir, hər tərəf üçün "qol-qol yox" və
-   "məğlub" şərtləri də var (0 = tətbiq olunmur).
+   növbəti bukmeker, heç biri yoxdursa ortalama); xG oyun statistikasından. Rəqəmlərin hamısı parametrdir, hər
+   tərəf üçün "qolsuz", "qol-qol yox", "məğlub", "əmsal" və "xG" şərtləri var (0 = tətbiq olunmur).
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
 3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
    maksimumuna bərabərdir** ("tavan"dadır).
@@ -19,20 +19,20 @@ Nümunə (BTTS nəticələri):
 
 ```
 🎯 BTTS nəticələri — 07.12 Bazar ertəsi – 13.12 Bazar
-Meyar: ev sahibi son 2 oyunda qolsuz, son 1 oyunda məğlub, qələbə əmsalı < 1.8 · qonaq son 3 oyunda qolsuz, qələbə əmsalı < 6.0 · aralarındakı son 5 oyunun ən azı 2-si qol-qol
+Meyar: ev sahibi son 3 oyunda qol-qol yox, son 1 oyunda məğlub, qələbə əmsalı < 2.2 · qonaq son 2 oyunda qolsuz, son 2 oyunda məğlub, qələbə əmsalı < 8.0, son oyunda xG > 1.0 · aralarındakı son 5 oyunun ən azı 2-si qol-qol
 Yoxlanıldı: 1 840 oyun · forma şərtini keçən: 7 · uyğun: 3
 
 📅 Şənbə, 12.12.2026
 
 🏆 England · Premier League
 ⚽ 18:00  Everton — Fulham
-   🏠 Everton: son 2 oyunda qolsuz, son 1 oyunda məğlub, əmsal 1.65
-      • 05.12  Everton 0:2 Palace
-      • 02.12  Brighton 0:0 Everton
-   🚌 Fulham: son 3 oyunda qolsuz, əmsal 5.50
+   🏠 Everton: son 3 oyunda qol-qol yox, son 1 oyunda məğlub, əmsal 1.65
+      • 05.12  Everton 0:2 Palace  ✖
+      • 02.12  Brighton 0:0 Everton  ✖
+      • 29.11  Everton 2:0 Burnley  ✖
+   🚌 Fulham: son 2 oyunda qolsuz, son 2 oyunda məğlub, əmsal 5.50, son oyunda xG 1.40
       • 05.12  Fulham 0:1 Tottenham
       • 02.12  Forest 2:0 Fulham
-      • 29.11  Fulham 0:0 Burnley
    💰 1 1.65  X 3.80  2 5.50  (Bet365)
    🔄 Qarşılıqlı son 5 oyun: 3 dəfə qol-qol
       • 01.03  Everton 1:1 Fulham  ✔
@@ -153,10 +153,10 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
 | `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` | ekranları açıb-bağlamaq |
-| `BTTS_HOME_SCORELESS` / `BTTS_HOME_NO_BTTS` / `BTTS_HOME_LOST` | `2` / `0` / `1` | ev sahibi: son N oyunda qolsuz / qol-qol yox / məğlub (0 = şərt yoxdur) |
-| `BTTS_HOME_MAX_ODDS` | `1.8` | ev sahibinin qələbə əmsalı bu həddən kiçik olmalıdır (0 = şərt yoxdur) |
-| `BTTS_AWAY_SCORELESS` / `BTTS_AWAY_NO_BTTS` / `BTTS_AWAY_LOST` | `3` / `0` / `0` | qonaq: eyni şərtlər |
-| `BTTS_AWAY_MAX_ODDS` | `6` | qonağın qələbə əmsalı bu həddən kiçik olmalıdır |
+| `BTTS_HOME_SCORELESS` / `BTTS_HOME_NO_BTTS` / `BTTS_HOME_LOST` | `0` / `3` / `1` | ev sahibi: son N oyunda qolsuz / qol-qol yox / məğlub (0 = şərt yoxdur) |
+| `BTTS_HOME_MAX_ODDS` / `BTTS_HOME_MIN_XG` | `2.2` / `0` | ev sahibi: qələbə əmsalı < X / son oyunda xG > Y (0 = şərt yoxdur) |
+| `BTTS_AWAY_SCORELESS` / `BTTS_AWAY_NO_BTTS` / `BTTS_AWAY_LOST` | `2` / `0` / `2` | qonaq: eyni şərtlər |
+| `BTTS_AWAY_MAX_ODDS` / `BTTS_AWAY_MIN_XG` | `8` / `1.0` | qonaq: qələbə əmsalı < X / son oyunda xG > Y |
 | `BTTS_H2H_LAST` / `BTTS_H2H_MIN` | `5` / `2` | qarşılıqlı son N oyunun ən azı M-i qol-qol |
 | `ODDS_BOOKMAKERS` | `8,11,4,6,16` | əmsal üçün bukmeker sırası (API-Football id); heç biri yoxdursa ortalama |
 | `STREAK_MIN` | `3` | seriya ekranı: hazırkı ardıcıl "qol-qol yox" sayı ən azı bu qədər |
@@ -192,9 +192,10 @@ Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu T
 
 Hər oyun üçün ev sahibinin və qonağın son oyunları (bütün turnirlər) götürülür. "Qolsuz" = komanda 0 vurub;
 "məğlub" = vurduğu buraxdığından azdır (əlavə vaxt daxil, penaltilər sayılmır); "qol-qol yox" = oyunda ən azı bir
-tərəf 0 vurub. Yalnız hər iki komandanın forma şərti keçəndə 2 sorğu gedir: əmsallar (`/odds?fixture=&bet=1`,
-Match Winner — ev sahibinin "Home", qonağın "Away" əmsalı) və qarşılıqlı oyunlar (`/fixtures/headtohead`).
-Əmsal tapılmayan oyun (kiçik liqalar) siyahıya düşmür, hesabatın başında sayı yazılır.
+tərəf 0 vurub. Yalnız hər iki komandanın forma şərti keçəndə əlavə sorğular gedir, ardıcıl: əmsallar (`/odds?fixture=&bet=1`,
+Match Winner — ev sahibinin "Home", qonağın "Away" əmsalı), son oyunun xG-si (oyun statistikası) və qarşılıqlı
+oyunlar (`/fixtures/headtohead`). Əmsalı və ya xG-si tapılmayan oyun (kiçik liqalar) siyahıya düşmür, hesabatın
+başında sayı yazılır.
 
 ### Seriya ekranı necə hesablanır
 
