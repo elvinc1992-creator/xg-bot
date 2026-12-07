@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, PastMatch, StreakCheck, TeamCheck, btts_no
+from analyzer import AnalysisResult, BttsCheck, PastMatch, StreakCheck, TeamCheck, btts_no
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -124,9 +124,76 @@ def format_streak(res: AnalysisResult) -> str:
     return "\n".join(lines)
 
 
-def format_reports(res: AnalysisResult) -> list[str]:
+def _dates_range(res: AnalysisResult) -> str:
+    if len(res.dates) <= 3:
+        return ", ".join(f"{d:%d.%m} {AZ_DAYS[d.weekday()]}" for d in res.dates)
+    a, b = res.dates[0], res.dates[-1]
+    return f"{a:%d.%m} {AZ_DAYS[a.weekday()]} – {b:%d.%m} {AZ_DAYS[b.weekday()]}"
+
+
+def _btts_mark(p: PastMatch) -> str:
+    v = btts_no(p)
+    return "?" if v is None else ("✖" if v else "✔")
+
+
+def _match_line(p: PastMatch, mark: bool = False, with_year: bool = False) -> str:
+    tail = f"  {_btts_mark(p)}" if mark else ""
+    when = f"{p.start:%d.%m.%Y}" if with_year else f"{p.start:%d.%m}"
+    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}{tail}"
+
+
+def _btts_block(m, c: BttsCheck, s_home: int, s_lost_h: int, s_away: int, s_lost_a: int) -> list[str]:
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {s_home} oyun qolsuz, son {s_lost_h} oyun məğlub"]
+    lines += [_match_line(p) for p in c.home_matches[:s_home]]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s_away} oyun qol-qol yox, son {s_lost_a} oyun məğlub")
+    lines += [_match_line(p, mark=True) for p in c.away_matches[:s_away]]
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_btts}</b> dəfə qol-qol")
+    lines += [_match_line(p, mark=True, with_year=True) for p in c.h2h]   # qarşılıqlı oyunlar illərə yayılır
+    return lines
+
+
+def format_btts(res: AnalysisResult, s_home: int = 4, s_lost_h: int = 2, s_away: int = 5,
+                s_lost_a: int = 1, h2h_last: int = 5, h2h_min: int = 2) -> str:
+    lines = [
+        f"🎯 <b>BTTS nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi son {s_home} oyunda qolsuz və son {s_lost_h} oyunda məğlub · "
+        f"qonaq son {s_away} oyunda qol-qol yox və son {s_lost_a} oyunda məğlub · "
+        f"aralarındakı son {h2h_last} oyunun ən azı {h2h_min}-si qol-qol",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.btts_candidates} · "
+        f"uyğun: <b>{len(res.btts_matches)}</b>",
+    ]
+    if res.btts_errors:
+        lines.append(f"⚠️ {res.btts_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.btts_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.btts_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _btts_block(m, m.btts, s_home, s_lost_h, s_away, s_lost_a)
+    return "\n".join(lines)
+
+
+def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_btts:
+        if settings is not None:
+            reports.append(format_btts(
+                res, settings.btts_home_scoreless, settings.btts_home_lost, settings.btts_away_no_btts,
+                settings.btts_away_lost, settings.btts_h2h_last, settings.btts_h2h_min))
+        else:
+            reports.append(format_btts(res))
     if res.screen_xg:
         reports.append(format_result(res))
     if res.screen_streak:

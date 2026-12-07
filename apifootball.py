@@ -43,6 +43,7 @@ TTL_XG = 30 * 24 * 60 * 60       # bitmiş oyunun statistikası
 TTL_LEAGUE_YES = 30 * 24 * 60 * 60   # "bu liqada xG var" yaddaşı
 TTL_LEAGUE_NO = 10 * 24 * 60 * 60    # "bu liqada xG yoxdur" — arabir yenidən yoxlanır
 TTL_PLAN = 30 * 24 * 60 * 60         # "pulsuz planda ids yoxdur" yaddaşı
+TTL_H2H = 24 * 60 * 60               # qarşılıqlı oyunlar
 STATS_SETTLE_SEC = 6 * 60 * 60       # oyun bitəndən 6 saat sonra statistikanın yoxluğu "liqada yoxdur" sayılır
 
 FINISHED = {"FT", "AET", "PEN"}
@@ -275,6 +276,24 @@ class ApiFootballClient:
     def team_last_events(self, team_id: int, min_count: int = 2) -> list[dict]:
         """Komandanın hovuzdakı (son PAST_DAYS gün) bitmiş oyunları — ən yenisi birinci. min_count burada lazım deyil."""
         return list(self._ensure_pool().get(team_id, []))
+
+    # ---- qarşılıqlı oyunlar --------------------------------------------------------
+
+    def h2h_last(self, home_id: int, away_id: int, limit: int = 5, event_id: Optional[int] = None) -> list[dict]:
+        """İki komandanın son `limit` bitmiş qarşılıqlı oyunu — ən yenisi birinci (bütün turnirlər)."""
+        key = f"af:h2h:{min(home_id, away_id)}-{max(home_id, away_id)}:{limit}"
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
+        raw = self._request(
+            "/fixtures/headtohead",
+            {"h2h": f"{home_id}-{away_id}", "last": limit, "timezone": self.timezone},
+        )
+        events = [ev for ev in (normalize_fixture(f) for f in raw) if ev and ev["status"]["type"] == "finished"]
+        events.sort(key=lambda e: e.get("startTimestamp") or 0, reverse=True)
+        events = events[:limit]
+        self.cache.set(key, events, TTL_H2H)
+        return events
 
     # ---- xG ---------------------------------------------------------------------
 

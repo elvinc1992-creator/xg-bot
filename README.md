@@ -1,14 +1,44 @@
-# ⚽ xG Telegram botu
+# ⚽ Futbol analiz Telegram botu
 
-Bugün, sabah və bazar günü oynanacaq futbol oyunlarını (bütün liqalar) analiz edir və iki "ekran"ın
-nəticəsini Telegram-a göndərir (hər biri ayrıca mesaj):
+Qarşıdakı günlərin (standart: bugündən bu həftənin bazar gününə qədər) futbol oyunlarını (bütün liqalar)
+analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Üç ekran var,
+hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
-1. **xG ekranı** — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG (expected goals) > 1.0**
-2. **Seriya ekranı** — komandanın son oyunları ardıcıl **"qol-qol yox"** olub (ən azı bir tərəf 0 vurub),
-   seriya **≥ 3** oyundur və komandanın **son 30 oyundakı (bütün turnirlər) maksimumuna bərabərdir** —
-   yəni komanda heç vaxt bundan uzun seriya yaşamayıb, "tavan"dadır.
+1. **BTTS nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+   * **ev sahibi** son 4 oyunda qol vurmayıb **və** son 2 oyunda məğlub olub;
+   * **qonaq** son 5 oyunda qol-qol oynamayıb (hər oyunda ən azı bir tərəf 0 vurub) **və** son oyunda məğlub olub;
+   * **aralarındakı son 5 oyunun** ən azı 2-si qol-qol ilə bitib.
+   Komanda forması bütün turnirlər üzrədir; rəqəmlərin hamısı parametrdir.
+2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
+3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
+   maksimumuna bərabərdir** ("tavan"dadır).
 
-Nümunə hesabat (xG ekranı):
+Nümunə (BTTS nəticələri):
+
+```
+🎯 BTTS nəticələri — 07.12 Bazar ertəsi – 13.12 Bazar
+Meyar: ev sahibi son 4 oyunda qolsuz və son 2 oyunda məğlub · qonaq son 5 oyunda qol-qol yox və son 1 oyunda məğlub · aralarındakı son 5 oyunun ən azı 2-si qol-qol
+Yoxlanıldı: 1 840 oyun · forma şərtini keçən: 7 · uyğun: 3
+
+📅 Şənbə, 12.12.2026
+
+🏆 England · Premier League
+⚽ 18:00  Everton — Fulham
+   🏠 Everton: son 4 oyun qolsuz, son 2 oyun məğlub
+      • 05.12  Everton 0:2 Palace
+      • 02.12  Brighton 1:0 Everton
+      • 29.11  Everton 0:0 Burnley
+      • 26.11  Leeds 3:0 Everton
+   🚌 Fulham: son 5 oyun qol-qol yox, son 1 oyun məğlub
+      • 05.12  Fulham 0:1 Tottenham  ✖
+      • 02.12  Forest 0:2 Fulham  ✖
+      ...
+   🔄 Qarşılıqlı son 5 oyun: 3 dəfə qol-qol
+      • 01.03  Everton 1:1 Fulham  ✔
+      ...
+```
+
+Nümunə (xG ekranı):
 
 ```
 📊 xG analizi — 04.12 Cümə, 05.12 Şənbə, 06.12 Bazar
@@ -103,8 +133,8 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 
 | Komanda | Nə edir |
 |---|---|
-| `/analiz` | bugün + sabah + bazar günü |
-| `/analiz bugun` / `sabah` / `bazar` | ayrı-ayrılıqda (birləşdirmək olar) |
+| `/analiz` | `TARGET_DAYS` rejiminə görə (standart: bu həftənin bazar gününə qədər) |
+| `/analiz bugun` / `sabah` / `bazar` / `hefte` | ayrı-ayrılıqda (birləşdirmək olar) |
 | `/analiz 2026-12-06 2026-12-07` | konkret tarixlər |
 | `/analiz 3` | növbəti 3 gün |
 | `/abune` / `/abune_legv` | gündəlik hesabata abunə ol / çıx |
@@ -120,7 +150,11 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `API_FOOTBALL_INTERVAL` | `0.4` (yml) | sorğular arası fasilə (san); pulsuz planda `3.0` |
 | `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
-| `SCREEN_XG` / `SCREEN_STREAK` | `true` / `true` | ekranları açıb-bağlamaq |
+| `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
+| `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` | ekranları açıb-bağlamaq |
+| `BTTS_HOME_SCORELESS` / `BTTS_HOME_LOST` | `4` / `2` | ev sahibi: son N oyunda qolsuz / son M oyunda məğlub |
+| `BTTS_AWAY_NO_BTTS` / `BTTS_AWAY_LOST` | `5` / `1` | qonaq: son N oyunda qol-qol yox / son M oyunda məğlub |
+| `BTTS_H2H_LAST` / `BTTS_H2H_MIN` | `5` / `2` | qarşılıqlı son N oyunun ən azı M-i qol-qol |
 | `STREAK_MIN` | `3` | seriya ekranı: hazırkı ardıcıl "qol-qol yox" sayı ən azı bu qədər |
 | `STREAK_LOOKBACK` | `30` | seriya ekranı: maksimum son neçə oyunda hesablansın (bütün turnirlər) |
 | `STREAK_MIN_MATCHES` | `10` | bundan az oyunu olan komanda seriya ekranında qiymətləndirilmir |
@@ -149,6 +183,14 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 Keş (`data/cache.sqlite`) köhnə günlərin nəticələrini 7 gün, xG-ləri 30 gün saxlayır; GitHub Actions-da
 `actions/cache` ilə işləmələr arasında qorunur. Nəticədə ilk gün ~25 + xG sorğuları, sonrakı günlər adətən 10–30.
 Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu Telegram-a yazır.
+
+### BTTS nəticələri ekranı necə hesablanır
+
+Hər oyun üçün ev sahibinin son 4 və qonağın son 5 bitmiş oyunu (bütün turnirlər) götürülür. "Qolsuz" = komanda
+0 vurub; "məğlub" = vurduğu buraxdığından azdır (əlavə vaxt daxil, penaltilər sayılmır); "qol-qol yox" = oyunda
+ən azı bir tərəf 0 vurub. Yalnız hər iki komandanın forma şərti keçəndə qarşılıqlı oyunlar soruşulur
+(API-Football: `/fixtures/headtohead`, oyun başına 1 sorğu) — son 5 qarşılıqlı oyunun ən azı 2-si qol-qol olmalıdır.
+Hesabatda "forma şərtini keçən" sayı h2h yoxlanılan oyunların sayıdır.
 
 ### Seriya ekranı necə hesablanır
 

@@ -44,9 +44,28 @@ class Settings:
     daily_time: str = field(default_factory=lambda: _env("DAILY_TIME"))
     timezone: str = field(default_factory=lambda: _env("TIMEZONE", "Asia/Baku"))
 
+    # --- Hansı günlər analiz olunsun ---------------------------------------------
+    #   week    = bugündən bu həftənin bazar gününə qədər (daxil)
+    #   weekend = bugün + sabah + bazar
+    #   7       = bugündən 7 gün
+    #   2026-12-13 = bugündən həmin tarixə qədər (daxil)
+    target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
+
     # --- Ekranlar ----------------------------------------------------------------
-    screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", True))
-    screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", True))
+    screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", True))
+    screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
+    screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "BTTS nəticələri" ekranı ----------------------------------------------------
+    # Ev sahibi: son N oyunda qol vurmayıb və son M oyunda məğlub olub
+    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "4")))
+    btts_home_lost: int = field(default_factory=lambda: int(_env("BTTS_HOME_LOST", "2")))
+    # Qonaq: son N oyunda qol-qol olmayıb və son M oyunda məğlub olub
+    btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "5")))
+    btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "1")))
+    # Qarşılıqlı son N oyunun ən azı M-i qol-qol ilə bitib
+    btts_h2h_last: int = field(default_factory=lambda: int(_env("BTTS_H2H_LAST", "5")))
+    btts_h2h_min: int = field(default_factory=lambda: int(_env("BTTS_H2H_MIN", "2")))
 
     # --- Seriya ekranı: son N oyun ardıcıl "qol-qol yox" və bu, son K oyundakı maksimumdur ---
     streak_min: int = field(default_factory=lambda: int(_env("STREAK_MIN", "3")))

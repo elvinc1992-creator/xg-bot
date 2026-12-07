@@ -124,13 +124,24 @@ def today_local() -> date:
 
 def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
+    s = settings
+    screens = []
+    if s.screen_btts:
+        screens.append(
+            f"• <b>BTTS nəticələri</b>: ev sahibi son {s.btts_home_scoreless} oyunda qolsuz və son "
+            f"{s.btts_home_lost} oyunda məğlub; qonaq son {s.btts_away_no_btts} oyunda qol-qol yox və son "
+            f"{s.btts_away_lost} oyunda məğlub; aralarındakı son {s.btts_h2h_last} oyunun ən azı "
+            f"{s.btts_h2h_min}-si qol-qol")
+    if s.screen_xg:
+        screens.append(f"• <b>xG</b>: son {s.scoreless_matches} oyunda qolsuz, son oyunda xG &gt; {fmt_num(s.xg_threshold)}")
+    if s.screen_streak:
+        screens.append(f"• <b>Seriya</b>: ≥{s.streak_min} ardıcıl qol-qol yox = son {s.streak_lookback} oyundakı maksimum")
     return (
-        "⚽ <b>xG analiz botu</b>\n\n"
-        f"Bugün, sabah və bazar günü oynanacaq oyunlarda son {settings.scoreless_matches} oyunda "
-        f"qol vura bilməyən, amma son oyununda xG &gt; {fmt_num(settings.xg_threshold)} olan komandaları tapır.\n\n"
+        "⚽ <b>Futbol analiz botu</b>\n\n"
+        "Aktiv ekranlar:\n" + ("\n".join(screens) or "— (heç biri)") + "\n\n"
         "<b>Komandalar</b>\n"
-        "/analiz — bugün + sabah + bazar (xG və seriya ekranları)\n"
-        "/analiz bugun | sabah | bazar — ayrı-ayrılıqda\n"
+        "/analiz — standart aralıq (TARGET_DAYS: bu həftənin sonuna qədər)\n"
+        "/analiz bugun | sabah | bazar | hefte — ayrı-ayrılıqda\n"
         "/analiz 2026-12-06 — konkret tarix(lər)\n"
         "/analiz 3 — növbəti 3 gün\n"
         f"/abune — gündəlik hesabata abunə ol ({daily})\n"
@@ -147,7 +158,7 @@ async def send_long(bot: Bot, chat_id: int, text: str) -> None:
 
 
 async def send_reports(bot: Bot, chat_id: int, result: AnalysisResult) -> None:
-    for text in format_reports(result):
+    for text in format_reports(result, settings):
         await send_long(bot, chat_id, text)
 
 
@@ -200,7 +211,7 @@ async def cmd_analiz(message: Message, command: CommandObject) -> None:
     if not allowed(message):
         return
     try:
-        dates = parse_date_args(command.args, today_local())
+        dates = parse_date_args(command.args, today_local(), settings.target_days)
     except ValueError as exc:
         await message.answer(esc(str(exc)))
         return
@@ -262,7 +273,11 @@ async def cmd_settings(message: Message) -> None:
         f"Mənbə: {source}\n"
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
-        f"Ekranlar: xG {'açıq' if s.screen_xg else 'bağlı'}, seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
+        f"Günlər: {s.target_days}\n"
+        f"Ekranlar: BTTS {'açıq' if s.screen_btts else 'bağlı'}, xG {'açıq' if s.screen_xg else 'bağlı'}, "
+        f"seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
+        f"BTTS: ev sahibi {s.btts_home_scoreless} qolsuz + {s.btts_home_lost} məğlub; qonaq {s.btts_away_no_btts} "
+        f"qol-qol yox + {s.btts_away_lost} məğlub; h2h son {s.btts_h2h_last}-dən ≥{s.btts_h2h_min} qol-qol\n"
         f"Seriya: ≥{s.streak_min} ardıcıl qol-qol yox, son {s.streak_lookback} oyunda maksimum olmalı"
         f"{', əvvəl də olmalı' if s.streak_require_previous else ''}\n"
         f"Yoldaşlıq oyunları nəzərə alınmır: {'bəli' if s.ignore_friendlies else 'xeyr'}\n"
@@ -355,7 +370,7 @@ async def main_once(dates: list[date] | None) -> bool:
     if not recipients():
         log.warning("Göndəriləcək chat yoxdur — nəticə ekrana yazılır.")
         result = await run_analysis(dates)
-        print("\n\n".join(format_reports(result)))
+        print("\n\n".join(format_reports(result, settings)))
         return True
     bot = make_bot()
     try:

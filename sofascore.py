@@ -58,6 +58,7 @@ BROWSER_UA = (
 TTL_SCHEDULE = 60 * 60            # günün cədvəli — 1 saat
 TTL_TEAM = 6 * 60 * 60            # komandanın son oyunları — 6 saat
 TTL_STATS = 30 * 24 * 60 * 60     # bitmiş oyunun statistikası dəyişmir — 30 gün
+TTL_H2H = 24 * 60 * 60            # qarşılıqlı oyunlar
 
 _NONE_MARKER = {"__none__": True}
 
@@ -235,6 +236,23 @@ class SofaScoreClient:
                 break
         events = sorted(finished.values(), key=lambda ev: ev.get("startTimestamp") or 0, reverse=True)
         return events
+
+    def h2h_last(self, home_id: int, away_id: int, limit: int = 5, event_id: Optional[int] = None) -> list[dict]:
+        """Qarşılıqlı son oyunlar — SofaScore-da gələcək oyunun id-si üzərindən alınır."""
+        if event_id is None:
+            return []
+        try:
+            data = self._get_cached(f"/event/{event_id}/h2h/events", TTL_H2H)
+        except NotFoundError:
+            return []
+        ids = {home_id, away_id}
+        events = [
+            ev for ev in data.get("events") or []
+            if (ev.get("status") or {}).get("type") == "finished"
+            and {(ev.get("homeTeam") or {}).get("id"), (ev.get("awayTeam") or {}).get("id")} == ids
+        ]
+        events.sort(key=lambda ev: ev.get("startTimestamp") or 0, reverse=True)
+        return events[:limit]
 
     def event_statistics(self, event_id: int) -> Optional[dict]:
         """Oyun statistikası; yoxdursa None (404 da keşlənir ki, təkrar soruşulmasın)."""

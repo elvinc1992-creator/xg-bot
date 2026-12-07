@@ -37,16 +37,42 @@ def target_dates(today: date) -> list[date]:
     return sorted({today, today + timedelta(days=1), next_sunday(today)})
 
 
-def parse_date_args(args: Optional[str], today: date) -> list[date]:
+def target_dates_for(mode: Optional[str], today: date) -> list[date]:
+    """
+    TARGET_DAYS rejimi:
+      week        -> bugündən bu həftənin bazar gününə qədər (daxil)
+      weekend     -> bugün + sabah + bazar
+      7           -> bugündən 7 gün
+      2026-12-13  -> bugündən həmin tarixə qədər (daxil)
+    """
+    m = (mode or "week").strip().lower()
+    if m in ("weekend", "bazar", "hefte-sonu", "həftə-sonu"):
+        return target_dates(today)
+    if m in ("week", "hefte", "həftə"):
+        return [today + timedelta(days=i) for i in range((6 - today.weekday()) % 7 + 1)]
+    if m.isdigit():
+        return [today + timedelta(days=i) for i in range(max(1, min(int(m), 31)))]
+    try:
+        until = date.fromisoformat(m)
+    except ValueError:
+        log.warning("TARGET_DAYS tanınmadı: %r — 'week' götürülür", mode)
+        return target_dates_for("week", today)
+    if until < today:
+        return [today]
+    return [today + timedelta(days=i) for i in range((until - today).days + 1)]
+
+
+def parse_date_args(args: Optional[str], today: date, default_mode: str = "week") -> list[date]:
     """
     /analiz komandasının arqumentlərini tarixlərə çevirir:
-      (boş)            -> bugün + sabah + bazar
+      (boş)            -> TARGET_DAYS rejiminə görə (standart: bu həftənin sonuna qədər)
       bugun sabah bazar
+      hefte            -> bazar gününə qədər
       2026-12-06       -> konkret tarix (bir neçəsi ola bilər)
       3                -> növbəti 3 gün
     """
     if not args or not args.strip():
-        return target_dates(today)
+        return target_dates_for(default_mode, today)
     out: set[date] = set()
     for token in args.split():
         t = token.lower().replace("ü", "u").replace("ı", "i").replace("ə", "e")
@@ -56,6 +82,8 @@ def parse_date_args(args: Optional[str], today: date) -> list[date]:
             out.add(today + timedelta(days=1))
         elif t in ("bazar", "sunday"):
             out.add(next_sunday(today))
+        elif t in ("hefte", "week"):
+            out.update(target_dates_for("week", today))
         elif t.isdigit():
             n = int(t)
             if not 1 <= n <= 14:
@@ -92,6 +120,16 @@ class PastMatch:
     def goals_for(self) -> Optional[int]:
         return self.home_goals if self.is_home else self.away_goals
 
+    @property
+    def goals_against(self) -> Optional[int]:
+        return self.away_goals if self.is_home else self.home_goals
+
+    @property
+    def lost(self) -> Optional[bool]:
+        if self.goals_for is None or self.goals_against is None:
+            return None
+        return self.goals_for < self.goals_against
+
 
 @dataclass
 class TeamCheck:
@@ -119,6 +157,20 @@ class StreakCheck:
 
 
 @dataclass
+class BttsCheck:
+    """'BTTS nəticələri' ekranı: ev sahibi / qonaq forması və qarşılıqlı oyunlar."""
+    home_matches: list[PastMatch] = field(default_factory=list)   # ev sahibinin son oyunları (yenisi birinci)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)            # qarşılıqlı son oyunlar (ev sahibi baxımından)
+    home_ok: bool = False
+    away_ok: bool = False
+    h2h_ok: bool = False
+    h2h_btts: int = 0
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -130,6 +182,7 @@ class UpcomingMatch:
     away_name: str
     flags: list[TeamCheck] = field(default_factory=list)
     streak_flags: list[StreakCheck] = field(default_factory=list)
+    btts: Optional[BttsCheck] = None
 
 
 @dataclass
@@ -153,6 +206,11 @@ class AnalysisResult:
     streak_lookback: int = 0
     screen_xg: bool = True
     screen_streak: bool = False
+    # BTTS nəticələri ekranı
+    btts_matches: list[UpcomingMatch] = field(default_factory=list)
+    btts_candidates: int = 0          # ev sahibi + qonaq şərtləri keçən (h2h yoxlanılan) oyunlar
+    btts_errors: int = 0
+    screen_btts: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -233,7 +291,7 @@ class Analyzer:
         req0 = getattr(self.client, "request_count", 0)
         now_ts = self.now_fn()
         today = datetime.fromtimestamp(now_ts, self.tz).date()
-        dates = sorted(set(dates)) if dates else target_dates(today)
+        dates = sorted(set(dates)) if dates else target_dates_for(self.settings.target_days, today)
 
         if progress:
             progress(0, 0, "Oyun cədvəli yüklənir")
@@ -262,6 +320,9 @@ class Analyzer:
                     if c and c.flagged:
                         m.streak_flags.append(c)
 
+        if s.screen_btts:
+            self._check_btts(upcoming, progress)
+
         return AnalysisResult(
             dates=dates,
             matches=sorted((m for m in upcoming if m.flags), key=sort_key),
@@ -281,7 +342,62 @@ class Analyzer:
             streak_lookback=s.streak_lookback,
             screen_xg=s.screen_xg,
             screen_streak=s.screen_streak,
+            btts_matches=sorted((m for m in upcoming if m.btts and m.btts.flagged), key=sort_key),
+            btts_candidates=sum(1 for m in upcoming if m.btts and m.btts.home_ok and m.btts.away_ok),
+            btts_errors=sum(1 for m in upcoming if m.btts and m.btts.error),
+            screen_btts=s.screen_btts,
         )
+
+    # -- BTTS nəticələri ekranı ---------------------------------------------------------
+
+    def _check_btts(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_btts, upcoming, progress, "BTTS şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("BTTS yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.btts = BttsCheck(error=str(result))
+            else:
+                m.btts = result
+
+    def check_btts(self, m: UpcomingMatch) -> BttsCheck:
+        """
+        Ev sahibi: son N oyunda qol vurmayıb və son M oyunda məğlub olub.
+        Qonaq:     son N oyunda qol-qol olmayıb və son M oyunda məğlub olub.
+        H2H:       aralarındakı son K oyunun ən azı L-i qol-qol ilə bitib.
+        """
+        s = self.settings
+        n_home = max(s.btts_home_scoreless, s.btts_home_lost)
+        n_away = max(s.btts_away_no_btts, s.btts_away_lost)
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = BttsCheck(home_matches=home_past, away_matches=away_past)
+
+        check.home_ok = (
+            len(home_past) >= n_home
+            and all(p.goals_for == 0 for p in home_past[:s.btts_home_scoreless])
+            and all(p.lost is True for p in home_past[:s.btts_home_lost])
+        )
+        check.away_ok = (
+            len(away_past) >= n_away
+            and all(btts_no(p) is True for p in away_past[:s.btts_away_no_btts])
+            and all(p.lost is True for p in away_past[:s.btts_away_lost])
+        )
+        if not (check.home_ok and check.away_ok):
+            return check
+
+        # Yalnız namizədlər üçün qarşılıqlı oyunlar soruşulur (hər biri 1 sorğu)
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.btts_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.btts_h2h_last]]
+        check.h2h_btts = sum(1 for p in check.h2h if btts_no(p) is False)
+        check.h2h_ok = check.h2h_btts >= s.btts_h2h_min
+        check.flagged = check.h2h_ok
+        return check
 
     # -- seriya ekranı --------------------------------------------------------------
 
