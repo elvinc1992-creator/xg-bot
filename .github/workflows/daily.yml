@@ -34,12 +34,18 @@ jobs:
       SCREEN_BTTS: "true"          # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
-      BTTS_HOME_SCORELESS: "3"     # ev sahibi: son 3 oyunda qol vurmayıb
-      BTTS_HOME_LOST: "2"          # ev sahibi: son 2 oyunda məğlub
-      BTTS_AWAY_NO_BTTS: "4"       # qonaq: son 4 oyunda qol-qol olmayıb
-      BTTS_AWAY_LOST: "1"          # qonaq: son 1 oyunda məğlub
+      # BTTS şərtləri (0 = şərt yoxdur)
+      BTTS_HOME_SCORELESS: "2"     # ev sahibi: son 2 oyunda qol vurmayıb
+      BTTS_HOME_NO_BTTS: "0"       # ev sahibi: son N oyunda qol-qol olmayıb
+      BTTS_HOME_LOST: "1"          # ev sahibi: son 1 oyunda məğlub
+      BTTS_HOME_MAX_ODDS: "1.8"    # ev sahibinin qələbə əmsalı < 1.8
+      BTTS_AWAY_SCORELESS: "3"     # qonaq: son 3 oyunda qol vurmayıb
+      BTTS_AWAY_NO_BTTS: "0"       # qonaq: son N oyunda qol-qol olmayıb
+      BTTS_AWAY_LOST: "0"          # qonaq: son N oyunda məğlub
+      BTTS_AWAY_MAX_ODDS: "6"      # qonağın qələbə əmsalı < 6
       BTTS_H2H_LAST: "5"           # qarşılıqlı son 5 oyun
       BTTS_H2H_MIN: "2"            # ... ən azı 2-si qol-qol
+      ODDS_BOOKMAKERS: "8,11,4,6,16"   # əmsal üçün bukmeker sırası: Bet365, 1xBet, Pinnacle, Bwin, Unibet; yoxdursa ortalama
       XG_THRESHOLD: "1.0"
       SCORELESS_MATCHES: "2"
       STREAK_MIN: "3"
