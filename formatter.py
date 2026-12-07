@@ -142,7 +142,8 @@ def _match_line(p: PastMatch, mark: bool = False, with_year: bool = False) -> st
     return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}{tail}"
 
 
-def _cond_text(scoreless: int, no_btts: int, lost: int, max_odds: float, min_xg: float = 0) -> str:
+def _cond_text(scoreless: int, no_btts: int, lost: int, max_odds: float, min_xg: float = 0,
+               lost_of: int = 0, lost_min: int = 0) -> str:
     parts = []
     if scoreless:
         parts.append(f"son {scoreless} oyunda qolsuz")
@@ -150,6 +151,8 @@ def _cond_text(scoreless: int, no_btts: int, lost: int, max_odds: float, min_xg:
         parts.append(f"son {no_btts} oyunda qol-qol yox")
     if lost:
         parts.append(f"son {lost} oyunda məğlub")
+    if lost_of and lost_min:
+        parts.append(f"son {lost_of} oyunun ən azı {lost_min}-sində məğlub")
     if max_odds > 0:
         parts.append(f"qələbə əmsalı &lt; {fmt_num(max_odds)}")
     if min_xg > 0:
@@ -165,13 +168,13 @@ def _btts_block(m, c: BttsCheck, s) -> list[str]:
         home_odds += f", son oyunda xG <b>{c.home_matches[0].xg_for:.2f}</b>"
     if c.away_matches and c.away_matches[0].xg_for is not None:
         away_odds += f", son oyunda xG <b>{c.away_matches[0].xg_for:.2f}</b>"
-    n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 1)
-    n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 1)
+    n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_lost_of, 1)
+    n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_lost_of, 1)
     lines = [f"   🏠 <b>{esc(m.home_name)}</b>: "
-             f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 0)}{home_odds}"]
+             f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 0, 0, s.btts_home_lost_of, s.btts_home_lost_min)}{home_odds}"]
     lines += [_match_line(p, mark=bool(s.btts_home_no_btts)) for p in c.home_matches[:n_home]]
     lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: "
-                 f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 0)}{away_odds}")
+                 f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 0, 0, s.btts_away_lost_of, s.btts_away_lost_min)}{away_odds}")
     lines += [_match_line(p, mark=bool(s.btts_away_no_btts)) for p in c.away_matches[:n_away]]
     if o:
         draw = f"  X {o.draw:.2f}" if o.draw else ""
@@ -186,8 +189,8 @@ def format_btts(res: AnalysisResult, settings=None) -> str:
     s = settings or Settings()
     lines = [
         f"🎯 <b>BTTS nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: ev sahibi {_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds, s.btts_home_min_xg)} · "
-        f"qonaq {_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds, s.btts_away_min_xg)} · "
+        f"Meyar: ev sahibi {_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds, s.btts_home_min_xg, s.btts_home_lost_of, s.btts_home_lost_min)} · "
+        f"qonaq {_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds, s.btts_away_min_xg, s.btts_away_lost_of, s.btts_away_lost_min)} · "
         f"aralarındakı son {s.btts_h2h_last} oyunun ən azı {s.btts_h2h_min}-si qol-qol",
         f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.btts_candidates} · "
         f"uyğun: <b>{len(res.btts_matches)}</b>",

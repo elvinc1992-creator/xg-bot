@@ -130,8 +130,8 @@ def help_text(chat_id: int) -> str:
         from formatter import _cond_text
         screens.append(
             f"• <b>BTTS nəticələri</b>: ev sahibi "
-            f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds, s.btts_home_min_xg)}; qonaq "
-            f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds, s.btts_away_min_xg)}; "
+            f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds, s.btts_home_min_xg, s.btts_home_lost_of, s.btts_home_lost_min)}; qonaq "
+            f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds, s.btts_away_min_xg, s.btts_away_lost_of, s.btts_away_lost_min)}; "
             f"aralarındakı son {s.btts_h2h_last} oyunun ən azı {s.btts_h2h_min}-si qol-qol")
     if s.screen_xg:
         screens.append(f"• <b>xG</b>: son {s.scoreless_matches} oyunda qolsuz, son oyunda xG &gt; {fmt_num(s.xg_threshold)}")
@@ -278,8 +278,9 @@ async def cmd_settings(message: Message) -> None:
         f"Ekranlar: BTTS {'açıq' if s.screen_btts else 'bağlı'}, xG {'açıq' if s.screen_xg else 'bağlı'}, "
         f"seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
         f"BTTS: ev sahibi {s.btts_home_scoreless} qolsuz / {s.btts_home_no_btts} qol-qol yox / {s.btts_home_lost} məğlub / "
-        f"əmsal &lt;{fmt_num(s.btts_home_max_odds)} / xG &gt;{fmt_num(s.btts_home_min_xg)}; qonaq {s.btts_away_scoreless} qolsuz / "
-        f"{s.btts_away_no_btts} qol-qol yox / {s.btts_away_lost} məğlub / əmsal &lt;{fmt_num(s.btts_away_max_odds)} / "
+        f"{s.btts_home_lost_of}-dən {s.btts_home_lost_min} məğlub / əmsal &lt;{fmt_num(s.btts_home_max_odds)} / xG &gt;{fmt_num(s.btts_home_min_xg)}; "
+        f"qonaq {s.btts_away_scoreless} qolsuz / {s.btts_away_no_btts} qol-qol yox / {s.btts_away_lost} məğlub / "
+        f"{s.btts_away_lost_of}-dən {s.btts_away_lost_min} məğlub / əmsal &lt;{fmt_num(s.btts_away_max_odds)} / "
         f"xG &gt;{fmt_num(s.btts_away_min_xg)}; h2h son {s.btts_h2h_last}-dən ≥{s.btts_h2h_min} qol-qol\n"
         f"Seriya: ≥{s.streak_min} ardıcıl qol-qol yox, son {s.streak_lookback} oyunda maksimum olmalı"
         f"{', əvvəl də olmalı' if s.streak_require_previous else ''}\n"

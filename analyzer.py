@@ -235,9 +235,14 @@ def btts_no(p: PastMatch) -> Optional[bool]:
     return p.home_goals == 0 or p.away_goals == 0
 
 
-def _form_ok(past: list[PastMatch], scoreless_n: int, no_btts_n: int, lost_n: int) -> bool:
-    """Komandanın son oyunları (yenisi birinci) verilən forma şərtlərini ödəyir? 0 = şərt yoxdur."""
-    need = max(scoreless_n, no_btts_n, lost_n)
+def _form_ok(past: list[PastMatch], scoreless_n: int, no_btts_n: int, lost_n: int,
+             lost_of: int = 0, lost_min: int = 0) -> bool:
+    """
+    Komandanın son oyunları (yenisi birinci) verilən forma şərtlərini ödəyir? 0 = şərt yoxdur.
+      scoreless_n — son N oyunda 0 qol;  no_btts_n — son N oyunda qol-qol yox;
+      lost_n — son N oyunun hamısında məğlub;  lost_of/lost_min — son N oyunun ən azı K-sında məğlub.
+    """
+    need = max(scoreless_n, no_btts_n, lost_n, lost_of if lost_min else 0)
     if len(past) < need:
         return False
     if scoreless_n and not all(p.goals_for == 0 for p in past[:scoreless_n]):
@@ -245,6 +250,8 @@ def _form_ok(past: list[PastMatch], scoreless_n: int, no_btts_n: int, lost_n: in
     if no_btts_n and not all(btts_no(p) is True for p in past[:no_btts_n]):
         return False
     if lost_n and not all(p.lost is True for p in past[:lost_n]):
+        return False
+    if lost_of and lost_min and sum(1 for p in past[:lost_of] if p.lost is True) < lost_min:
         return False
     return True
 
@@ -398,8 +405,8 @@ class Analyzer:
         Sorğular yalnız forma şərtini keçən oyunlar üçün gedir: əmsal (1) + qarşılıqlı oyunlar (1).
         """
         s = self.settings
-        n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 1)
-        n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 1)
+        n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_lost_of, 1)
+        n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_lost_of, 1)
         home_events = self.client.team_last_events(m.home_id, min_count=n_home)
         away_events = self.client.team_last_events(m.away_id, min_count=n_away)
         if s.ignore_friendlies:
@@ -409,8 +416,10 @@ class Analyzer:
         away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
         check = BttsCheck(home_matches=home_past, away_matches=away_past)
 
-        check.home_ok = _form_ok(home_past, s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost)
-        check.away_ok = _form_ok(away_past, s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost)
+        check.home_ok = _form_ok(home_past, s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost,
+                                 s.btts_home_lost_of, s.btts_home_lost_min)
+        check.away_ok = _form_ok(away_past, s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost,
+                                 s.btts_away_lost_of, s.btts_away_lost_min)
         if not (check.home_ok and check.away_ok):
             return check
 
