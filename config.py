@@ -58,10 +58,10 @@ class Settings:
 
     # --- "BTTS nəticələri" ekranı ----------------------------------------------------
     # Ev sahibi: son N oyunda qol vurmayıb və son M oyunda məğlub olub
-    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "4")))
+    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "3")))
     btts_home_lost: int = field(default_factory=lambda: int(_env("BTTS_HOME_LOST", "2")))
     # Qonaq: son N oyunda qol-qol olmayıb və son M oyunda məğlub olub
-    btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "5")))
+    btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "4")))
     btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "1")))
     # Qarşılıqlı son N oyunun ən azı M-i qol-qol ilə bitib
     btts_h2h_last: int = field(default_factory=lambda: int(_env("BTTS_H2H_LAST", "5")))

@@ -152,7 +152,7 @@ def _btts_block(m, c: BttsCheck, s_home: int, s_lost_h: int, s_away: int, s_lost
     return lines
 
 
-def format_btts(res: AnalysisResult, s_home: int = 4, s_lost_h: int = 2, s_away: int = 5,
+def format_btts(res: AnalysisResult, s_home: int = 3, s_lost_h: int = 2, s_away: int = 4,
                 s_lost_a: int = 1, h2h_last: int = 5, h2h_min: int = 2) -> str:
     lines = [
         f"🎯 <b>BTTS nəticələri</b> — {_dates_range(res)}",
@@ -198,6 +198,11 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_result(res))
     if res.screen_streak:
         reports.append(format_streak(res))
+    if not reports:
+        reports.append(
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
+        )
     return reports
 
 

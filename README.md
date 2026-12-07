@@ -5,8 +5,8 @@ analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekr
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
 1. **BTTS nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
-   * **ev sahibi** son 4 oyunda qol vurmayıb **və** son 2 oyunda məğlub olub;
-   * **qonaq** son 5 oyunda qol-qol oynamayıb (hər oyunda ən azı bir tərəf 0 vurub) **və** son oyunda məğlub olub;
+   * **ev sahibi** son 3 oyunda qol vurmayıb **və** son 2 oyunda məğlub olub;
+   * **qonaq** son 4 oyunda qol-qol oynamayıb (hər oyunda ən azı bir tərəf 0 vurub) **və** son oyunda məğlub olub;
    * **aralarındakı son 5 oyunun** ən azı 2-si qol-qol ilə bitib.
    Komanda forması bütün turnirlər üzrədir; rəqəmlərin hamısı parametrdir.
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
@@ -17,19 +17,19 @@ Nümunə (BTTS nəticələri):
 
 ```
 🎯 BTTS nəticələri — 07.12 Bazar ertəsi – 13.12 Bazar
-Meyar: ev sahibi son 4 oyunda qolsuz və son 2 oyunda məğlub · qonaq son 5 oyunda qol-qol yox və son 1 oyunda məğlub · aralarındakı son 5 oyunun ən azı 2-si qol-qol
+Meyar: ev sahibi son 3 oyunda qolsuz və son 2 oyunda məğlub · qonaq son 4 oyunda qol-qol yox və son 1 oyunda məğlub · aralarındakı son 5 oyunun ən azı 2-si qol-qol
 Yoxlanıldı: 1 840 oyun · forma şərtini keçən: 7 · uyğun: 3
 
 📅 Şənbə, 12.12.2026
 
 🏆 England · Premier League
 ⚽ 18:00  Everton — Fulham
-   🏠 Everton: son 4 oyun qolsuz, son 2 oyun məğlub
+   🏠 Everton: son 3 oyun qolsuz, son 2 oyun məğlub
       • 05.12  Everton 0:2 Palace
       • 02.12  Brighton 1:0 Everton
       • 29.11  Everton 0:0 Burnley
       • 26.11  Leeds 3:0 Everton
-   🚌 Fulham: son 5 oyun qol-qol yox, son 1 oyun məğlub
+   🚌 Fulham: son 4 oyun qol-qol yox, son 1 oyun məğlub
       • 05.12  Fulham 0:1 Tottenham  ✖
       • 02.12  Forest 0:2 Fulham  ✖
       ...
@@ -152,8 +152,8 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
 | `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` | ekranları açıb-bağlamaq |
-| `BTTS_HOME_SCORELESS` / `BTTS_HOME_LOST` | `4` / `2` | ev sahibi: son N oyunda qolsuz / son M oyunda məğlub |
-| `BTTS_AWAY_NO_BTTS` / `BTTS_AWAY_LOST` | `5` / `1` | qonaq: son N oyunda qol-qol yox / son M oyunda məğlub |
+| `BTTS_HOME_SCORELESS` / `BTTS_HOME_LOST` | `3` / `2` | ev sahibi: son N oyunda qolsuz / son M oyunda məğlub |
+| `BTTS_AWAY_NO_BTTS` / `BTTS_AWAY_LOST` | `4` / `1` | qonaq: son N oyunda qol-qol yox / son M oyunda məğlub |
 | `BTTS_H2H_LAST` / `BTTS_H2H_MIN` | `5` / `2` | qarşılıqlı son N oyunun ən azı M-i qol-qol |
 | `STREAK_MIN` | `3` | seriya ekranı: hazırkı ardıcıl "qol-qol yox" sayı ən azı bu qədər |
 | `STREAK_LOOKBACK` | `30` | seriya ekranı: maksimum son neçə oyunda hesablansın (bütün turnirlər) |
@@ -186,7 +186,7 @@ Gündəlik limit bitəndə API xətanı 'requests' kimi qaytarır — bot bunu T
 
 ### BTTS nəticələri ekranı necə hesablanır
 
-Hər oyun üçün ev sahibinin son 4 və qonağın son 5 bitmiş oyunu (bütün turnirlər) götürülür. "Qolsuz" = komanda
+Hər oyun üçün ev sahibinin son 3 və qonağın son 4 bitmiş oyunu (bütün turnirlər) götürülür. "Qolsuz" = komanda
 0 vurub; "məğlub" = vurduğu buraxdığından azdır (əlavə vaxt daxil, penaltilər sayılmır); "qol-qol yox" = oyunda
 ən azı bir tərəf 0 vurub. Yalnız hər iki komandanın forma şərti keçəndə qarşılıqlı oyunlar soruşulur
 (API-Football: `/fixtures/headtohead`, oyun başına 1 sorğu) — son 5 qarşılıqlı oyunun ən azı 2-si qol-qol olmalıdır.
