@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from cache import Cache
+from odds import Odds, pick_bookmaker
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ TTL_LEAGUE_YES = 30 * 24 * 60 * 60   # "bu liqada xG var" yaddaşı
 TTL_LEAGUE_NO = 10 * 24 * 60 * 60    # "bu liqada xG yoxdur" — arabir yenidən yoxlanır
 TTL_PLAN = 30 * 24 * 60 * 60         # "pulsuz planda ids yoxdur" yaddaşı
 TTL_H2H = 24 * 60 * 60               # qarşılıqlı oyunlar
+TTL_ODDS = 6 * 60 * 60               # əmsallar dəyişir
 STATS_SETTLE_SEC = 6 * 60 * 60       # oyun bitəndən 6 saat sonra statistikanın yoxluğu "liqada yoxdur" sayılır
 
 FINISHED = {"FT", "AET", "PEN"}
@@ -294,6 +296,27 @@ class ApiFootballClient:
         events = events[:limit]
         self.cache.set(key, events, TTL_H2H)
         return events
+
+    # ---- əmsallar ---------------------------------------------------------------------
+
+    def match_odds(self, event_id: int, bookmakers: Optional[list[int]] = None) -> Optional[Odds]:
+        """Oyunun 1X2 (Match Winner) əmsalları — üstünlük verilən bukmeker, yoxdursa ortalama."""
+        key = f"af:odds:{event_id}"
+        hit = self.cache.get(key)
+        if hit is None:
+            raw = self._request("/odds", {"fixture": event_id, "bet": 1})
+            offers = []
+            for item in raw:
+                for bm in (item.get("bookmakers") or []):
+                    for bet in (bm.get("bets") or []):
+                        if bet.get("id") not in (1, None) and str(bet.get("name", "")).lower() != "match winner":
+                            continue
+                        vals = {str(v.get("value", "")).lower(): v.get("odd") for v in (bet.get("values") or [])}
+                        offers.append({"id": bm.get("id"), "name": bm.get("name") or "",
+                                       "home": vals.get("home"), "draw": vals.get("draw"), "away": vals.get("away")})
+            hit = {"offers": offers}
+            self.cache.set(key, hit, TTL_ODDS)
+        return pick_bookmaker(hit.get("offers") or [], bookmakers or [])
 
     # ---- xG ---------------------------------------------------------------------
 

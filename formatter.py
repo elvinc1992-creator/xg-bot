@@ -142,26 +142,52 @@ def _match_line(p: PastMatch, mark: bool = False, with_year: bool = False) -> st
     return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}{tail}"
 
 
-def _btts_block(m, c: BttsCheck, s_home: int, s_lost_h: int, s_away: int, s_lost_a: int) -> list[str]:
-    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {s_home} oyun qolsuz, son {s_lost_h} oyun məğlub"]
-    lines += [_match_line(p) for p in c.home_matches[:s_home]]
-    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s_away} oyun qol-qol yox, son {s_lost_a} oyun məğlub")
-    lines += [_match_line(p, mark=True) for p in c.away_matches[:s_away]]
+def _cond_text(scoreless: int, no_btts: int, lost: int, max_odds: float) -> str:
+    parts = []
+    if scoreless:
+        parts.append(f"son {scoreless} oyunda qolsuz")
+    if no_btts:
+        parts.append(f"son {no_btts} oyunda qol-qol yox")
+    if lost:
+        parts.append(f"son {lost} oyunda məğlub")
+    if max_odds > 0:
+        parts.append(f"qələbə əmsalı &lt; {fmt_num(max_odds)}")
+    return ", ".join(parts) or "şərt yoxdur"
+
+
+def _btts_block(m, c: BttsCheck, s) -> list[str]:
+    o = c.odds
+    home_odds = f", əmsal <b>{o.home:.2f}</b>" if o else ""
+    away_odds = f", əmsal <b>{o.away:.2f}</b>" if o else ""
+    n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 1)
+    n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 1)
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: "
+             f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 0)}{home_odds}"]
+    lines += [_match_line(p, mark=bool(s.btts_home_no_btts)) for p in c.home_matches[:n_home]]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: "
+                 f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 0)}{away_odds}")
+    lines += [_match_line(p, mark=bool(s.btts_away_no_btts)) for p in c.away_matches[:n_away]]
+    if o:
+        draw = f"  X {o.draw:.2f}" if o.draw else ""
+        lines.append(f"   💰 1 {o.home:.2f}{draw}  2 {o.away:.2f}  ({esc(o.bookmaker)})")
     lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_btts}</b> dəfə qol-qol")
     lines += [_match_line(p, mark=True, with_year=True) for p in c.h2h]   # qarşılıqlı oyunlar illərə yayılır
     return lines
 
 
-def format_btts(res: AnalysisResult, s_home: int = 3, s_lost_h: int = 2, s_away: int = 4,
-                s_lost_a: int = 1, h2h_last: int = 5, h2h_min: int = 2) -> str:
+def format_btts(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
     lines = [
         f"🎯 <b>BTTS nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: ev sahibi son {s_home} oyunda qolsuz və son {s_lost_h} oyunda məğlub · "
-        f"qonaq son {s_away} oyunda qol-qol yox və son {s_lost_a} oyunda məğlub · "
-        f"aralarındakı son {h2h_last} oyunun ən azı {h2h_min}-si qol-qol",
+        f"Meyar: ev sahibi {_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds)} · "
+        f"qonaq {_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds)} · "
+        f"aralarındakı son {s.btts_h2h_last} oyunun ən azı {s.btts_h2h_min}-si qol-qol",
         f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.btts_candidates} · "
         f"uyğun: <b>{len(res.btts_matches)}</b>",
     ]
+    if res.btts_odds_missing:
+        lines.append(f"ℹ️ {res.btts_odds_missing} oyunda forma şərti keçib, amma əmsal tapılmayıb")
     if res.btts_errors:
         lines.append(f"⚠️ {res.btts_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
 
@@ -180,7 +206,7 @@ def format_btts(res: AnalysisResult, s_home: int = 3, s_lost_h: int = 2, s_away:
                 cur_league = league
                 lines += ["", f"🏆 <i>{esc(league)}</i>"]
             lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
-            lines += _btts_block(m, m.btts, s_home, s_lost_h, s_away, s_lost_a)
+            lines += _btts_block(m, m.btts, s)
     return "\n".join(lines)
 
 
@@ -188,12 +214,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
     if res.screen_btts:
-        if settings is not None:
-            reports.append(format_btts(
-                res, settings.btts_home_scoreless, settings.btts_home_lost, settings.btts_away_no_btts,
-                settings.btts_away_lost, settings.btts_h2h_last, settings.btts_h2h_min))
-        else:
-            reports.append(format_btts(res))
+        reports.append(format_btts(res, settings))
     if res.screen_xg:
         reports.append(format_result(res))
     if res.screen_streak:

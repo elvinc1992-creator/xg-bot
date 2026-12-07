@@ -41,6 +41,7 @@ except Exception:  # pragma: no cover - kitabxana yoxdursa adi requests işləyi
     HAVE_CFFI = False
 
 from cache import Cache
+from odds import Odds, to_decimal
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ TTL_SCHEDULE = 60 * 60            # günün cədvəli — 1 saat
 TTL_TEAM = 6 * 60 * 60            # komandanın son oyunları — 6 saat
 TTL_STATS = 30 * 24 * 60 * 60     # bitmiş oyunun statistikası dəyişmir — 30 gün
 TTL_H2H = 24 * 60 * 60            # qarşılıqlı oyunlar
+TTL_ODDS = 6 * 60 * 60            # əmsallar
 
 _NONE_MARKER = {"__none__": True}
 
@@ -253,6 +255,23 @@ class SofaScoreClient:
         ]
         events.sort(key=lambda ev: ev.get("startTimestamp") or 0, reverse=True)
         return events[:limit]
+
+    def match_odds(self, event_id: int, bookmakers=None) -> Optional[Odds]:
+        """1X2 əmsalları (SofaScore-un standart provayderi); yoxdursa None."""
+        try:
+            data = self._get_cached(f"/event/{event_id}/odds/1/all", TTL_ODDS)
+        except NotFoundError:
+            return None
+        for market in data.get("markets") or []:
+            if str(market.get("marketName", "")).lower() not in ("full time", "full-time", "1x2"):
+                continue
+            vals = {}
+            for ch in market.get("choices") or []:
+                vals[str(ch.get("name", "")).strip()] = to_decimal(ch.get("fractionalValue") or ch.get("decimalValue"))
+            home, away = vals.get("1"), vals.get("2")
+            if home and away:
+                return Odds(home=home, draw=vals.get("X"), away=away, bookmaker="SofaScore")
+        return None
 
     def event_statistics(self, event_id: int) -> Optional[dict]:
         """Oyun statistikası; yoxdursa None (404 da keşlənir ki, təkrar soruşulmasın)."""

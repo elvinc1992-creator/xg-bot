@@ -157,13 +157,24 @@ class StreakCheck:
 
 
 @dataclass
+class Odds:
+    home: float
+    draw: Optional[float]
+    away: float
+    bookmaker: str = ""
+
+
+@dataclass
 class BttsCheck:
-    """'BTTS nəticələri' ekranı: ev sahibi / qonaq forması və qarşılıqlı oyunlar."""
+    """'BTTS nəticələri' ekranı: ev sahibi / qonaq forması, qələbə əmsalları və qarşılıqlı oyunlar."""
     home_matches: list[PastMatch] = field(default_factory=list)   # ev sahibinin son oyunları (yenisi birinci)
     away_matches: list[PastMatch] = field(default_factory=list)
     h2h: list[PastMatch] = field(default_factory=list)            # qarşılıqlı son oyunlar (ev sahibi baxımından)
+    odds: Optional[Odds] = None
     home_ok: bool = False
     away_ok: bool = False
+    odds_ok: bool = False
+    odds_missing: bool = False       # forma keçib, amma əmsal tapılmayıb
     h2h_ok: bool = False
     h2h_btts: int = 0
     flagged: bool = False
@@ -208,7 +219,8 @@ class AnalysisResult:
     screen_streak: bool = False
     # BTTS nəticələri ekranı
     btts_matches: list[UpcomingMatch] = field(default_factory=list)
-    btts_candidates: int = 0          # ev sahibi + qonaq şərtləri keçən (h2h yoxlanılan) oyunlar
+    btts_candidates: int = 0          # ev sahibi + qonaq forma şərtləri keçən oyunlar
+    btts_odds_missing: int = 0        # forma keçib, əmsal tapılmayıb
     btts_errors: int = 0
     screen_btts: bool = False
 
@@ -218,6 +230,20 @@ def btts_no(p: PastMatch) -> Optional[bool]:
     if p.home_goals is None or p.away_goals is None:
         return None
     return p.home_goals == 0 or p.away_goals == 0
+
+
+def _form_ok(past: list[PastMatch], scoreless_n: int, no_btts_n: int, lost_n: int) -> bool:
+    """Komandanın son oyunları (yenisi birinci) verilən forma şərtlərini ödəyir? 0 = şərt yoxdur."""
+    need = max(scoreless_n, no_btts_n, lost_n)
+    if len(past) < need:
+        return False
+    if scoreless_n and not all(p.goals_for == 0 for p in past[:scoreless_n]):
+        return False
+    if no_btts_n and not all(btts_no(p) is True for p in past[:no_btts_n]):
+        return False
+    if lost_n and not all(p.lost is True for p in past[:lost_n]):
+        return False
+    return True
 
 
 def streak_stats(matches: list[PastMatch]) -> tuple[int, int, int, int]:
@@ -344,6 +370,7 @@ class Analyzer:
             screen_streak=s.screen_streak,
             btts_matches=sorted((m for m in upcoming if m.btts and m.btts.flagged), key=sort_key),
             btts_candidates=sum(1 for m in upcoming if m.btts and m.btts.home_ok and m.btts.away_ok),
+            btts_odds_missing=sum(1 for m in upcoming if m.btts and m.btts.odds_missing),
             btts_errors=sum(1 for m in upcoming if m.btts and m.btts.error),
             screen_btts=s.screen_btts,
         )
@@ -362,13 +389,13 @@ class Analyzer:
 
     def check_btts(self, m: UpcomingMatch) -> BttsCheck:
         """
-        Ev sahibi: son N oyunda qol vurmayıb və son M oyunda məğlub olub.
-        Qonaq:     son N oyunda qol-qol olmayıb və son M oyunda məğlub olub.
-        H2H:       aralarındakı son K oyunun ən azı L-i qol-qol ilə bitib.
+        Ev sahibi / qonaq: son N oyunda qol vurmayıb, son N oyunda qol-qol olmayıb, son M oyunda məğlub,
+        qələbə əmsalı < X (0 = şərt yoxdur). H2H: aralarındakı son K oyunun ən azı L-i qol-qol.
+        Sorğular yalnız forma şərtini keçən oyunlar üçün gedir: əmsal (1) + qarşılıqlı oyunlar (1).
         """
         s = self.settings
-        n_home = max(s.btts_home_scoreless, s.btts_home_lost)
-        n_away = max(s.btts_away_no_btts, s.btts_away_lost)
+        n_home = max(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, 1)
+        n_away = max(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, 1)
         home_events = self.client.team_last_events(m.home_id, min_count=n_home)
         away_events = self.client.team_last_events(m.away_id, min_count=n_away)
         if s.ignore_friendlies:
@@ -378,20 +405,26 @@ class Analyzer:
         away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
         check = BttsCheck(home_matches=home_past, away_matches=away_past)
 
-        check.home_ok = (
-            len(home_past) >= n_home
-            and all(p.goals_for == 0 for p in home_past[:s.btts_home_scoreless])
-            and all(p.lost is True for p in home_past[:s.btts_home_lost])
-        )
-        check.away_ok = (
-            len(away_past) >= n_away
-            and all(btts_no(p) is True for p in away_past[:s.btts_away_no_btts])
-            and all(p.lost is True for p in away_past[:s.btts_away_lost])
-        )
+        check.home_ok = _form_ok(home_past, s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost)
+        check.away_ok = _form_ok(away_past, s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost)
         if not (check.home_ok and check.away_ok):
             return check
 
-        # Yalnız namizədlər üçün qarşılıqlı oyunlar soruşulur (hər biri 1 sorğu)
+        # Qələbə əmsalları (yalnız şərt qoyulubsa soruşulur)
+        if s.btts_home_max_odds > 0 or s.btts_away_max_odds > 0:
+            check.odds = self.client.match_odds(m.event_id, s.odds_bookmakers)
+            if check.odds is None:
+                check.odds_missing = True
+                return check
+            check.odds_ok = (
+                (s.btts_home_max_odds <= 0 or check.odds.home < s.btts_home_max_odds)
+                and (s.btts_away_max_odds <= 0 or check.odds.away < s.btts_away_max_odds)
+            )
+        else:
+            check.odds_ok = True
+        if not check.odds_ok:
+            return check
+
         h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.btts_h2h_last, event_id=m.event_id)
         check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.btts_h2h_last]]
         check.h2h_btts = sum(1 for p in check.h2h if btts_no(p) is False)

@@ -57,15 +57,25 @@ class Settings:
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
 
     # --- "BTTS nəticələri" ekranı ----------------------------------------------------
-    # Ev sahibi: son N oyunda qol vurmayıb və son M oyunda məğlub olub
-    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "3")))
-    btts_home_lost: int = field(default_factory=lambda: int(_env("BTTS_HOME_LOST", "2")))
-    # Qonaq: son N oyunda qol-qol olmayıb və son M oyunda məğlub olub
-    btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "4")))
-    btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "1")))
+    # Hər şərt üçün 0 = şərt tətbiq olunmur.
+    # Ev sahibi: son N oyunda qol vurmayıb / son N oyunda qol-qol olmayıb / son M oyunda məğlub / qələbə əmsalı < X
+    btts_home_scoreless: int = field(default_factory=lambda: int(_env("BTTS_HOME_SCORELESS", "2")))
+    btts_home_no_btts: int = field(default_factory=lambda: int(_env("BTTS_HOME_NO_BTTS", "0")))
+    btts_home_lost: int = field(default_factory=lambda: int(_env("BTTS_HOME_LOST", "1")))
+    btts_home_max_odds: float = field(default_factory=lambda: float(_env("BTTS_HOME_MAX_ODDS", "1.8")))
+    # Qonaq: eyni şərtlər
+    btts_away_scoreless: int = field(default_factory=lambda: int(_env("BTTS_AWAY_SCORELESS", "3")))
+    btts_away_no_btts: int = field(default_factory=lambda: int(_env("BTTS_AWAY_NO_BTTS", "0")))
+    btts_away_lost: int = field(default_factory=lambda: int(_env("BTTS_AWAY_LOST", "0")))
+    btts_away_max_odds: float = field(default_factory=lambda: float(_env("BTTS_AWAY_MAX_ODDS", "6")))
     # Qarşılıqlı son N oyunun ən azı M-i qol-qol ilə bitib
     btts_h2h_last: int = field(default_factory=lambda: int(_env("BTTS_H2H_LAST", "5")))
     btts_h2h_min: int = field(default_factory=lambda: int(_env("BTTS_H2H_MIN", "2")))
+    # Əmsal üçün bukmeker üstünlük sırası (API-Football id-ləri): 8=Bet365, 11=1xBet, 4=Pinnacle, 6=Bwin, 16=Unibet.
+    # Heç biri yoxdursa, mövcud bukmekerlərin ortalaması götürülür.
+    odds_bookmakers: list[int] = field(
+        default_factory=lambda: [int(x) for x in _env_list("ODDS_BOOKMAKERS", "8,11,4,6,16")]
+    )
 
     # --- Seriya ekranı: son N oyun ardıcıl "qol-qol yox" və bu, son K oyundakı maksimumdur ---
     streak_min: int = field(default_factory=lambda: int(_env("STREAK_MIN", "3")))

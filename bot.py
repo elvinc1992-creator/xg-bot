@@ -127,11 +127,12 @@ def help_text(chat_id: int) -> str:
     s = settings
     screens = []
     if s.screen_btts:
+        from formatter import _cond_text
         screens.append(
-            f"• <b>BTTS nəticələri</b>: ev sahibi son {s.btts_home_scoreless} oyunda qolsuz və son "
-            f"{s.btts_home_lost} oyunda məğlub; qonaq son {s.btts_away_no_btts} oyunda qol-qol yox və son "
-            f"{s.btts_away_lost} oyunda məğlub; aralarındakı son {s.btts_h2h_last} oyunun ən azı "
-            f"{s.btts_h2h_min}-si qol-qol")
+            f"• <b>BTTS nəticələri</b>: ev sahibi "
+            f"{_cond_text(s.btts_home_scoreless, s.btts_home_no_btts, s.btts_home_lost, s.btts_home_max_odds)}; qonaq "
+            f"{_cond_text(s.btts_away_scoreless, s.btts_away_no_btts, s.btts_away_lost, s.btts_away_max_odds)}; "
+            f"aralarındakı son {s.btts_h2h_last} oyunun ən azı {s.btts_h2h_min}-si qol-qol")
     if s.screen_xg:
         screens.append(f"• <b>xG</b>: son {s.scoreless_matches} oyunda qolsuz, son oyunda xG &gt; {fmt_num(s.xg_threshold)}")
     if s.screen_streak:
@@ -276,8 +277,9 @@ async def cmd_settings(message: Message) -> None:
         f"Günlər: {s.target_days}\n"
         f"Ekranlar: BTTS {'açıq' if s.screen_btts else 'bağlı'}, xG {'açıq' if s.screen_xg else 'bağlı'}, "
         f"seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
-        f"BTTS: ev sahibi {s.btts_home_scoreless} qolsuz + {s.btts_home_lost} məğlub; qonaq {s.btts_away_no_btts} "
-        f"qol-qol yox + {s.btts_away_lost} məğlub; h2h son {s.btts_h2h_last}-dən ≥{s.btts_h2h_min} qol-qol\n"
+        f"BTTS: ev sahibi {s.btts_home_scoreless} qolsuz / {s.btts_home_no_btts} qol-qol yox / {s.btts_home_lost} məğlub / "
+        f"əmsal &lt;{fmt_num(s.btts_home_max_odds)}; qonaq {s.btts_away_scoreless} qolsuz / {s.btts_away_no_btts} qol-qol yox / "
+        f"{s.btts_away_lost} məğlub / əmsal &lt;{fmt_num(s.btts_away_max_odds)}; h2h son {s.btts_h2h_last}-dən ≥{s.btts_h2h_min} qol-qol\n"
         f"Seriya: ≥{s.streak_min} ardıcıl qol-qol yox, son {s.streak_lookback} oyunda maksimum olmalı"
         f"{', əvvəl də olmalı' if s.streak_require_previous else ''}\n"
         f"Yoldaşlıq oyunları nəzərə alınmır: {'bəli' if s.ignore_friendlies else 'xeyr'}\n"
