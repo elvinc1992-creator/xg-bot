@@ -38,12 +38,12 @@ jobs:
       BTTS_HOME_SCORELESS: "0"     # ev sahibi: son N oyunda qol vurmayıb
       BTTS_HOME_NO_BTTS: "3"       # ev sahibi: son 3 oyunda qol-qol olmayıb
       BTTS_HOME_LOST: "1"          # ev sahibi: son 1 oyunda məğlub
-      BTTS_HOME_MAX_ODDS: "2.2"    # ev sahibinin qələbə əmsalı < 2.2
+      BTTS_HOME_MAX_ODDS: "0"      # ev sahibinin qələbə əmsalı < X (0 = şərt yoxdur)
       BTTS_HOME_MIN_XG: "0"        # ev sahibi: son oyunda xG > X
       BTTS_AWAY_SCORELESS: "2"     # qonaq: son 2 oyunda qol vurmayıb
       BTTS_AWAY_NO_BTTS: "0"       # qonaq: son N oyunda qol-qol olmayıb
       BTTS_AWAY_LOST: "2"          # qonaq: son 2 oyunda məğlub
-      BTTS_AWAY_MAX_ODDS: "8"      # qonağın qələbə əmsalı < 8
+      BTTS_AWAY_MAX_ODDS: "0"      # qonağın qələbə əmsalı < X (0 = şərt yoxdur)
       BTTS_AWAY_MIN_XG: "1.0"      # qonaq: son oyunda xG > 1.0
       BTTS_H2H_LAST: "5"           # qarşılıqlı son 5 oyun
       BTTS_H2H_MIN: "2"            # ... ən azı 2-si qol-qol
