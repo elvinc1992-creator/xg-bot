@@ -117,6 +117,8 @@ class PastMatch:
     xg_against: Optional[float] = None
     home_ht: Optional[int] = None     # 1-ci hissənin hesabı
     away_ht: Optional[int] = None
+    yellow_for: Optional[int] = None  # komandanın bu oyundakı sarı vərəqəsi
+    yellow_against: Optional[int] = None
 
     @property
     def goals_for(self) -> Optional[int]:
@@ -247,6 +249,21 @@ class O35Check:
 
 
 @dataclass
+class YcCheck:
+    """'Yellow Card' ekranı: sarı vərəqə forması və cədvəldə xal fərqi."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    standings: Optional[dict] = None       # {"home": (xal, yer), "away": (xal, yer), "group": ad}
+    points_diff: Optional[int] = None
+    table_ok: bool = False
+    home_ok: bool = False
+    away_ok: bool = False
+    cards_missing: bool = False            # sarı vərəqə statistikası tapılmayan oyun var
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -256,12 +273,16 @@ class UpcomingMatch:
     home_name: str
     away_id: int
     away_name: str
+    league_id: Optional[int] = None
+    season: Optional[int] = None
+    raw: Optional[dict] = None
     flags: list[TeamCheck] = field(default_factory=list)
     streak_flags: list[StreakCheck] = field(default_factory=list)
     btts: Optional[BttsCheck] = None
     ht: Optional[HtCheck] = None
     o25: Optional[O25Check] = None
     o35: Optional[O35Check] = None
+    yc: Optional[YcCheck] = None
 
 
 @dataclass
@@ -308,6 +329,13 @@ class AnalysisResult:
     o35_candidates: int = 0
     o35_errors: int = 0
     screen_o35: bool = False
+    # Yellow Card ekranı
+    yc_matches: list[UpcomingMatch] = field(default_factory=list)
+    yc_candidates: int = 0            # cədvəl şərtini keçən oyunlar
+    yc_no_table: int = 0              # cədvəli olmayan (kubok və s.) oyunlar
+    yc_cards_missing: int = 0         # sarı vərəqə statistikası tapılmayan oyunlar
+    yc_errors: int = 0
+    screen_yc: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -350,6 +378,22 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
         if a >= 0 and b >= 0 and (a or b):
             out.append((a, b))
     return out or [(1, 0), (0, 1)]
+
+
+def yellow_form_ok(past: list[PastMatch], under_n: int, under_max: int, over_positions: list[int], over_min: int) -> bool:
+    """
+    past — ən yenisi birinci. Son under_n oyunda sarı vərəqə ≤ under_max VƏ over_positions-dakı oyunlardan
+    (1 = ən son) ən azı birində sarı vərəqə ≥ over_min. Statistika bilinmirsə ödənmir.
+    """
+    need = max([under_n] + list(over_positions) + [1])
+    if len(past) < need:
+        return False
+    if any(p.yellow_for is None or p.yellow_for > under_max for p in past[:under_n]):
+        return False
+    if not over_positions:
+        return True
+    return any(past[pos - 1].yellow_for is not None and past[pos - 1].yellow_for >= over_min
+               for pos in over_positions if 1 <= pos <= len(past))
 
 
 def streak_goals_at_most(past: list[PastMatch], n: int, max_goals: int) -> bool:
@@ -524,6 +568,8 @@ class Analyzer:
             self._check_o25(upcoming, progress)
         if s.screen_o35:
             self._check_o35(upcoming, progress)
+        if s.screen_yc:
+            self._check_yc(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -563,7 +609,91 @@ class Analyzer:
             o35_candidates=sum(1 for m in upcoming if m.o35 and m.o35.home_ok and m.o35.away_ok),
             o35_errors=sum(1 for m in upcoming if m.o35 and m.o35.error),
             screen_o35=s.screen_o35,
+            yc_matches=sorted((m for m in upcoming if m.yc and m.yc.flagged), key=sort_key),
+            yc_candidates=sum(1 for m in upcoming if m.yc and m.yc.table_ok),
+            yc_no_table=sum(1 for m in upcoming if m.yc and m.yc.standings is None and not m.yc.error),
+            yc_cards_missing=sum(1 for m in upcoming if m.yc and m.yc.cards_missing),
+            yc_errors=sum(1 for m in upcoming if m.yc and m.yc.error),
+            screen_yc=s.screen_yc,
         )
+
+    # -- Yellow Card ekranı ---------------------------------------------------------------
+
+    def _check_yc(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        s = self.settings
+        n_need = max([s.yc_under_n] + list(s.yc_over_positions) + [1])
+
+        # 1) cədvəllər: hər liqa-mövsüm üçün bir dəfə (keşlənir), paralel təkrar sorğu olmasın deyə ardıcıl
+        seen: set[tuple] = set()
+        for m in upcoming:
+            key = (m.league_id, m.season)
+            if key in seen or m.league_id is None:
+                continue
+            seen.add(key)
+            try:
+                self.client.standings_points(m.league_id, m.season, m.home_id, m.away_id, event=m.raw)
+            except Exception as exc:
+                log.warning("Cədvəl alınmadı (liqa %s, mövsüm %s): %s", m.league_id, m.season, exc)
+
+        # 2) cədvəl şərti + son oyunlar (yerli)
+        def table_job(m: UpcomingMatch) -> YcCheck:
+            check = YcCheck()
+            check.standings = self.client.standings_points(m.league_id, m.season, m.home_id, m.away_id, event=m.raw)
+            if check.standings:
+                check.points_diff = abs(check.standings["home"][0] - check.standings["away"][0])
+                check.table_ok = check.points_diff < s.yc_points_diff_max
+            if not check.table_ok:
+                return check
+            home_events = self.client.team_last_events(m.home_id, min_count=n_need)
+            away_events = self.client.team_last_events(m.away_id, min_count=n_need)
+            if s.ignore_friendlies:
+                home_events = [ev for ev in home_events if not _is_friendly(ev)]
+                away_events = [ev for ev in away_events if not _is_friendly(ev)]
+            check.home_matches = [self._to_past(ev, m.home_id) for ev in home_events[:n_need]]
+            check.away_matches = [self._to_past(ev, m.away_id) for ev in away_events[:n_need]]
+            return check
+
+        for m, result in self._parallel(table_job, upcoming, progress, "Cədvəl şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Yellow Card yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.yc = YcCheck(error=str(result))
+            else:
+                m.yc = result
+
+        # 3) namizədlərin oyun statistikası toplu (20 oyun = 1 sorğu)
+        candidates = [m for m in upcoming if m.yc and m.yc.table_ok]
+        prefetch = getattr(self.client, "prefetch_stats", None)
+        if prefetch and candidates:
+            ids = [p.event_id for m in candidates for p in m.yc.home_matches + m.yc.away_matches]
+            try:
+                prefetch(list(dict.fromkeys(ids)))
+            except Exception as exc:
+                log.warning("Toplu statistika çəkilmədi: %s", exc)
+
+        # 4) sarı vərəqə şərtləri
+        def cards_job(m: UpcomingMatch) -> YcCheck:
+            c = m.yc
+            for p in c.home_matches + c.away_matches:
+                self._fill_cards(p)
+            c.cards_missing = any(p.yellow_for is None for p in c.home_matches[:n_need] + c.away_matches[:n_need])
+            c.home_ok = yellow_form_ok(c.home_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min)
+            c.away_ok = yellow_form_ok(c.away_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min)
+            c.flagged = c.table_ok and c.home_ok and c.away_ok
+            return c
+
+        for m, result in self._parallel(cards_job, candidates, progress, "Sarı vərəqələr yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Sarı vərəqə yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.yc.error = str(result)
+
+    def _fill_cards(self, p: PastMatch) -> None:
+        if p.yellow_for is not None:
+            return
+        cards = self.client.event_cards(p.event_id)
+        if cards is not None:
+            p.yellow_for, p.yellow_against = (cards[0], cards[1]) if p.is_home else (cards[1], cards[0])
 
     # -- Over 3.5 ekranı ----------------------------------------------------------------
 
@@ -898,7 +1028,10 @@ class Analyzer:
         away = ev.get("awayTeam") or {}
         if home.get("id") is None or away.get("id") is None:
             return None
-        country, name, _ = _tournament_parts(ev)
+        country, name, ut = _tournament_parts(ev)
+        season = ut.get("season")
+        if season is None:
+            season = (ev.get("season") or {}).get("id")      # SofaScore: mövsüm id-si
         return UpcomingMatch(
             event_id=ev["id"],
             start=datetime.fromtimestamp(ev["startTimestamp"], self.tz),
@@ -908,6 +1041,9 @@ class Analyzer:
             home_name=home.get("name") or "?",
             away_id=away["id"],
             away_name=away.get("name") or "?",
+            league_id=ut.get("id"),
+            season=season,
+            raw=ev,
         )
 
     def _to_past(self, ev: dict, team_id: int) -> PastMatch:

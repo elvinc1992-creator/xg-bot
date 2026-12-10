@@ -52,12 +52,24 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", True))
+    screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", True))
+    screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", False))
     screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", False))
     screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", False))
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "Yellow Card" ekranı ---------------------------------------------------------------
+    # Hər iki komanda: son N oyunda öz sarı vərəqəsi ≤ UNDER_MAX ("2.5 alt"); OVER_POSITIONS-dakı oyunlardan
+    # (3 = sondan 3-cü) ən azı birində ≥ OVER_MIN ("3.5 üst"); cədvəldə xal fərqi < POINTS_DIFF_MAX
+    yc_under_n: int = field(default_factory=lambda: int(_env("YC_UNDER_N", "2")))
+    yc_under_max: int = field(default_factory=lambda: int(_env("YC_UNDER_MAX", "2")))
+    yc_over_positions: list[int] = field(
+        default_factory=lambda: [int(x) for x in _env_list("YC_OVER_POSITIONS", "3,4")]
+    )
+    yc_over_min: int = field(default_factory=lambda: int(_env("YC_OVER_MIN", "4")))
+    yc_points_diff_max: int = field(default_factory=lambda: int(_env("YC_POINTS_DIFF_MAX", "6")))
 
     # --- "Over 3.5" ekranı -------------------------------------------------------------------
     # Ev sahibi: son N oyun 2.5 alt; son K oyun 3.5 alt (hamısı ≤ 3 qol); son K oyunun ən azı M-i 2.5 üst (= tam 3 qol)

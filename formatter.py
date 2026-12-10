@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
+from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, YcCheck, btts_no, parse_ht_rules
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -431,9 +431,82 @@ def format_o35(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _yc_line(p: PastMatch, pos: int, s) -> str:
+    yc = "?" if p.yellow_for is None else str(p.yellow_for)
+    if pos <= s.yc_under_n:
+        mark = "?" if p.yellow_for is None else ("✔" if p.yellow_for <= s.yc_under_max else "✖")
+        tag = f"2.5 alt {mark}"
+    elif pos in s.yc_over_positions:
+        mark = "?" if p.yellow_for is None else ("✔" if p.yellow_for >= s.yc_over_min else "✖")
+        tag = f"3.5 üst {mark}"
+    else:
+        tag = ""
+    return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  🟨 {yc}  {tag}".rstrip()
+
+
+def _rank(r) -> str:
+    return f", {r}-ci" if r else ""
+
+
+def _yc_block(m, c: YcCheck, s) -> list[str]:
+    st = c.standings or {}
+    h, a = st.get("home"), st.get("away")
+    lines = []
+    if h and a:
+        grp = f" ({esc(st.get('group'))})" if st.get("group") else ""
+        lines.append(f"   📋 Cədvəl{grp}: {esc(m.home_name)} {h[0]} xal{_rank(h[1])} · {esc(m.away_name)} {a[0]} xal{_rank(a[1])} "
+                     f"→ fərq <b>{c.points_diff}</b>")
+    n_show = max([s.yc_under_n] + list(s.yc_over_positions) + [1])
+    pos_txt = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
+    lines.append(f"   🏠 <b>{esc(m.home_name)}</b>: son {s.yc_under_n} oyun 2.5 alt, {pos_txt} oyun 3.5 üst")
+    lines += [_yc_line(p, i + 1, s) for i, p in enumerate(c.home_matches[:n_show])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s.yc_under_n} oyun 2.5 alt, {pos_txt} oyun 3.5 üst")
+    lines += [_yc_line(p, i + 1, s) for i, p in enumerate(c.away_matches[:n_show])]
+    return lines
+
+
+def format_yc(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    pos_txt = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
+    lines = [
+        f"🟨 <b>Yellow Card nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: hər iki komanda son {s.yc_under_n} oyunda sarı vərəqə 2.5 alt (≤{s.yc_under_max}) və {pos_txt} oyunda "
+        f"3.5 üst (≥{s.yc_over_min}) · cədvəldə xal fərqi &lt; {s.yc_points_diff_max}",
+        f"Yoxlanıldı: {res.events_checked} oyun · cədvəl şərtini keçən: {res.yc_candidates} · "
+        f"uyğun: <b>{len(res.yc_matches)}</b>",
+    ]
+    if res.yc_no_table:
+        lines.append(f"ℹ️ {res.yc_no_table} oyunun cədvəli yoxdur (kubok və s.) — yoxlanılmır")
+    if res.yc_cards_missing:
+        lines.append(f"ℹ️ {res.yc_cards_missing} oyunda sarı vərəqə statistikası tam tapılmadı")
+    if res.yc_errors:
+        lines.append(f"⚠️ {res.yc_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.yc_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.yc_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _yc_block(m, m.yc, s)
+    return "\n".join(lines)
+
+
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_yc:
+        reports.append(format_yc(res, settings))
     if res.screen_o35:
         reports.append(format_o35(res, settings))
     if res.screen_o25:
@@ -448,7 +521,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports

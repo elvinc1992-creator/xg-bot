@@ -45,6 +45,7 @@ TTL_LEAGUE_YES = 30 * 24 * 60 * 60   # "bu liqada xG var" yaddaşı
 TTL_LEAGUE_NO = 10 * 24 * 60 * 60    # "bu liqada xG yoxdur" — arabir yenidən yoxlanır
 TTL_PLAN = 30 * 24 * 60 * 60         # "pulsuz planda ids yoxdur" yaddaşı
 TTL_H2H = 24 * 60 * 60               # qarşılıqlı oyunlar
+TTL_STANDINGS = 12 * 60 * 60         # turnir cədvəli
 TTL_ODDS = 6 * 60 * 60               # əmsallar dəyişir
 STATS_SETTLE_SEC = 6 * 60 * 60       # oyun bitəndən 6 saat sonra statistikanın yoxluğu "liqada yoxdur" sayılır
 
@@ -53,7 +54,7 @@ NOT_STARTED = {"NS", "TBD"}
 IN_PROGRESS = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE", "SUSP", "INT"}
 
 _NONE_MARKER = {"__none__": True}
-CACHE_VER = "v2"                     # normallaşdırılmış fikstur formatı dəyişəndə artırın (köhnə keş atılır)
+CACHE_VER = "v3"                     # normallaşdırılmış fikstur formatı dəyişəndə artırın (köhnə keş atılır)
 
 
 class ApiFootballError(Exception):
@@ -89,7 +90,7 @@ def normalize_fixture(f: dict) -> Optional[dict]:
         "tournament": {
             "name": league.get("name") or "?",
             "category": {"name": league.get("country") or ""},
-            "uniqueTournament": {"id": league.get("id"), "name": league.get("name") or "?"},
+            "uniqueTournament": {"id": league.get("id"), "name": league.get("name") or "?", "season": league.get("season")},
         },
         "homeTeam": {"id": home["id"], "name": home.get("name") or "?"},
         "awayTeam": {"id": away["id"], "name": away.get("name") or "?"},
@@ -102,7 +103,9 @@ def _stale_format(events: Any) -> bool:
     """Keşdəki yazı köhnə formatdadırsa (1-ci hissə hesabı sahəsi yoxdur) True — yenidən çəkilir."""
     if not isinstance(events, list):
         return True
-    return any("period1" not in (ev.get("homeScore") or {}) for ev in events if isinstance(ev, dict))
+    return any("period1" not in (ev.get("homeScore") or {})
+               or "season" not in ((ev.get("tournament") or {}).get("uniqueTournament") or {})
+               for ev in events if isinstance(ev, dict))
 
 
 def _to_float(value: Any) -> Optional[float]:
@@ -112,6 +115,32 @@ def _to_float(value: Any) -> Optional[float]:
         return float(str(value).replace(",", ".").replace("%", "").strip())
     except ValueError:
         return None
+
+
+def _stat_value(entry: dict, names: tuple[str, ...]) -> Optional[float]:
+    for item in (entry or {}).get("statistics") or []:
+        t = str((item or {}).get("type") or "").strip().lower().replace(" ", "_")
+        if t in names:
+            return _to_float(item.get("value"))
+    return None
+
+
+def _stats_from_entries(entries: Any, home_id: int) -> dict:
+    """'statistics' siyahısından xG və sarı vərəqəni (ev, qonaq) çıxarır."""
+    out: dict = {"xg": None, "yellow": None}
+    if not isinstance(entries, list) or not entries:
+        return out
+    vals = {"xg": [None, None], "yellow": [None, None]}
+    for entry in entries:
+        team_id = ((entry or {}).get("team") or {}).get("id")
+        idx = 0 if team_id == home_id else 1
+        vals["xg"][idx] = _stat_value(entry, ("expected_goals", "xg", "expected_goal"))
+        vals["yellow"][idx] = _stat_value(entry, ("yellow_cards", "yellow_card", "yellowcards"))
+    if None not in vals["xg"]:
+        out["xg"] = [float(vals["xg"][0]), float(vals["xg"][1])]
+    if None not in vals["yellow"]:
+        out["yellow"] = [int(vals["yellow"][0]), int(vals["yellow"][1])]
+    return out
 
 
 def xg_from_statistics(entries: Any, home_id: int) -> Optional[tuple[float, float]]:
@@ -175,7 +204,7 @@ class ApiFootballClient:
         self._pool: Optional[dict[int, list[dict]]] = None
         self._event_index: dict[int, dict] = {}
         self._pool_lock = threading.Lock()
-        self._xg: dict[int, Optional[tuple[float, float]]] = {}
+        self._stats: dict[int, dict] = {}            # fixture id -> {"xg": [h, a] | None, "yellow": [h, a] | None}
         self._xg_lock = threading.Lock()
         # Pulsuz planda /fixtures?ids= (20 oyun bir sorğuda) işləmir — bir dəfə öyrənib yadda saxlayırıq
         plan_hit = self.cache.get("af:batch_supported")
@@ -379,15 +408,21 @@ class ApiFootballClient:
         misses = int(hit.get("misses", 0)) + 1       # 2 ayrı oyunda tapılmayanda "yoxdur" sayılır
         self.cache.set(f"af:league_xg:{league_id}", {"xg": False, "misses": misses}, TTL_LEAGUE_NO)
 
+    # ---- oyun statistikası: xG + sarı vərəqə (bir çəkimdə ikisi də) ----------------------
+
     def prefetch_xg(self, event_ids: list[int]) -> None:
-        """xG-ləri öncədən çəkir: mümkünsə 20-20 bir sorğu ilə, pulsuz planda tək-tək (analizator çağırır)."""
+        """xG üçün: xG-siz liqalara sorğu getmir (analizatorun xG ekranı çağırır)."""
+        self.prefetch_stats(event_ids, for_xg=True)
+
+    def prefetch_stats(self, event_ids: list[int], for_xg: bool = False) -> None:
+        """Oyun statistikasını öncədən çəkir: mümkünsə 20-20 bir sorğu ilə, pulsuz planda tək-tək."""
         missing: list[int] = []
         for fid in dict.fromkeys(event_ids):
-            if fid in self._xg:
+            if fid in self._stats:
                 continue
-            hit = self.cache.get(f"af:xg:{fid}")
+            hit = self.cache.get(f"af:fstats:{fid}")
             if hit is not None:
-                self._xg[fid] = None if hit == _NONE_MARKER else (hit[0], hit[1])
+                self._stats[fid] = hit
             else:
                 missing.append(fid)
         if not missing:
@@ -404,10 +439,10 @@ class ApiFootballClient:
                 if "ids" in text and "plan" in text:
                     self.batch_supported = False
                     self.cache.set("af:batch_supported", {"ok": False}, TTL_PLAN)
-                    log.info("Pulsuz planda 'ids' parametri yoxdur — xG tək-tək soruşulacaq")
+                    log.info("Pulsuz planda 'ids' parametri yoxdur — statistika tək-tək soruşulacaq")
                 else:
                     raise
-        self._prefetch_single(missing)
+        self._prefetch_single(missing, for_xg)
 
     def _prefetch_batch(self, missing: list[int]) -> None:
         for i in range(0, len(missing), 20):
@@ -424,15 +459,21 @@ class ApiFootballClient:
                 if "statistics" not in f:          # bu formada statistika gəlmirsə, tək-tək soruşulacaq
                     continue
                 home_id = ((f.get("teams") or {}).get("home") or {}).get("id")
-                xg = xg_from_statistics(f.get("statistics"), home_id)
-                self._store_xg(fid, xg)
-                self._learn_league((f.get("league") or {}).get("id"), self._event_in_pool(fid), xg)
+                stats = _stats_from_entries(f.get("statistics"), home_id)
+                self._store_stats(fid, stats)
+                self._learn_league((f.get("league") or {}).get("id"), self._event_in_pool(fid), stats.get("xg"))
             for fid in chunk:
                 if fid not in seen:
-                    self._store_xg(fid, None)
+                    self._store_stats(fid, {"xg": None, "yellow": None})
 
-    def _prefetch_single(self, missing: list[int]) -> None:
-        """Tək-tək: əvvəl xG-si bilinən liqalar, sonra naməlum liqalar; xG-siz liqalara sorğu getmir."""
+    def _prefetch_single(self, missing: list[int], for_xg: bool) -> None:
+        """Tək-tək. xG üçün: əvvəl xG-si bilinən liqalar, sonra naməlum liqalar; xG-siz liqalara sorğu getmir."""
+        if not for_xg:
+            for fid in missing:
+                if not self._budget_left():
+                    break
+                self.event_stats(fid)
+            return
         known_yes, unknown = [], []
         for fid in missing:
             status = self.league_has_xg(self._league_of(fid))
@@ -441,41 +482,89 @@ class ApiFootballClient:
             elif status is None:
                 unknown.append(fid)
             else:
-                self._store_xg(fid, None)            # liqada xG yoxdur — sorğusuz
+                self._store_stats(fid, {"xg": None, "yellow": None})   # liqada xG yoxdur — sorğusuz
         skipped = len(missing) - len(known_yes) - len(unknown)
         if skipped:
             log.info("%d oyun xG-siz liqadadır — sorğu göndərilmir", skipped)
         for fid in known_yes + unknown:
             if not self._budget_left():
                 break
-            self.event_xg(fid)
+            self.event_stats(fid, for_xg=True)
 
-    def _store_xg(self, fid: int, xg: Optional[tuple[float, float]]) -> None:
+    def _store_stats(self, fid: int, stats: dict) -> None:
         with self._xg_lock:
-            self._xg[fid] = xg
-        self.cache.set(f"af:xg:{fid}", _NONE_MARKER if xg is None else list(xg), TTL_XG)
+            self._stats[fid] = stats
+        self.cache.set(f"af:fstats:{fid}", stats, TTL_XG)
 
-    def event_xg(self, event_id: int) -> Optional[tuple[float, float]]:
-        if event_id in self._xg:
-            return self._xg[event_id]
-        hit = self.cache.get(f"af:xg:{event_id}")
+    def event_stats(self, event_id: int, for_xg: bool = False) -> dict:
+        """{"xg": [ev, qonaq] | None, "yellow": [ev, qonaq] | None} — lazım olsa tək sorğu ilə çəkir."""
+        if event_id in self._stats:
+            return self._stats[event_id]
+        hit = self.cache.get(f"af:fstats:{event_id}")
         if hit is not None:
-            return None if hit == _NONE_MARKER else (hit[0], hit[1])
+            self._stats[event_id] = hit
+            return hit
         league_id = self._league_of(event_id)
-        if self.league_has_xg(league_id) is False:
-            self._store_xg(event_id, None)           # bilinən: bu liqada xG yoxdur
-            return None
+        empty = {"xg": None, "yellow": None}
+        if for_xg and self.league_has_xg(league_id) is False:
+            self._store_stats(event_id, empty)          # bilinən: bu liqada xG yoxdur
+            return empty
         if not self._budget_left():
-            return None
+            return empty
         raw = self._request("/fixtures/statistics", {"fixture": event_id})
         ev = self._event_in_pool(event_id)
         home_id = ev["homeTeam"]["id"] if ev else None
         if home_id is None and raw:
             home_id = ((raw[0] or {}).get("team") or {}).get("id")   # API ev sahibini birinci qaytarır
-        xg = xg_from_statistics(raw, home_id) if home_id is not None else None
-        self._store_xg(event_id, xg)
-        self._learn_league(league_id, ev, xg)
-        return xg
+        stats = _stats_from_entries(raw, home_id) if home_id is not None else empty
+        self._store_stats(event_id, stats)
+        self._learn_league(league_id, ev, stats.get("xg"))
+        return stats
+
+    def event_xg(self, event_id: int) -> Optional[tuple[float, float]]:
+        xg = self.event_stats(event_id, for_xg=True).get("xg")
+        return None if xg is None else (float(xg[0]), float(xg[1]))
+
+    def event_cards(self, event_id: int) -> Optional[tuple[int, int]]:
+        """(ev sahibinin sarı vərəqəsi, qonağın sarı vərəqəsi) — yoxdursa None."""
+        yc = self.event_stats(event_id).get("yellow")
+        return None if yc is None else (int(yc[0]), int(yc[1]))
+
+    # ---- turnir cədvəli ----------------------------------------------------------------
+
+    def standings_points(self, league_id: Optional[int], season: Optional[int], home_id: int, away_id: int,
+                         event: Optional[dict] = None) -> Optional[dict]:
+        """
+        İki komandanın eyni cədvəldəki xalı: {"home": (xal, yer), "away": (xal, yer), "group": ad}.
+        Kubok / cədvəl yoxdur / komandalar eyni qrupda deyil -> None.
+        """
+        if league_id is None or season is None:
+            return None
+        key = f"af:standings:{league_id}:{season}"
+        table = self.cache.get(key)
+        if table is None:
+            raw = self._request("/standings", {"league": league_id, "season": season})
+            groups = []
+            for item in raw:
+                for group in ((item.get("league") or {}).get("standings") or []):
+                    rows = {}
+                    name = ""
+                    for row in group or []:
+                        tid = ((row or {}).get("team") or {}).get("id")
+                        if tid is None:
+                            continue
+                        rows[str(tid)] = [row.get("points"), row.get("rank")]
+                        name = row.get("group") or name
+                    if rows:
+                        groups.append({"name": name, "rows": rows})
+            table = {"groups": groups}
+            self.cache.set(key, table, TTL_STANDINGS)
+        for group in table.get("groups") or []:
+            rows = group.get("rows") or {}
+            h, a = rows.get(str(home_id)), rows.get(str(away_id))
+            if h and a and h[0] is not None and a[0] is not None:
+                return {"home": (int(h[0]), h[1]), "away": (int(a[0]), a[1]), "group": group.get("name") or ""}
+        return None
 
 
 # ---- əl ilə yoxlama -----------------------------------------------------------

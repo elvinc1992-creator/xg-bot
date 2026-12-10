@@ -1,10 +1,17 @@
 # ⚽ Futbol analiz Telegram botu
 
 Qarşıdakı günlərin (standart: bugündən bu həftənin bazar gününə qədər) futbol oyunlarını (bütün liqalar)
-analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Altı ekran var,
+analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Yeddi ekran var,
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
-000. **Over 3.5 nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+0000. **Yellow Card nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+   * **hər iki komanda** son 2 oyunda öz sarı vərəqəsi 2.5 alt (≤ 2) oynayıb **və** sondan 3-cü **və ya** 4-cü oyunda
+     3.5 üst (≥ 4 sarı) oynayıb;
+   * **turnir cədvəlində** iki komandanın xal fərqi < 6 (hansının öndə olması fərq etmir).
+   Sarı vərəqələr oyun statistikasından (`/fixtures` statistikası, 20 oyun = 1 sorğu, 30 gün keşlənir), cədvəl
+   `/standings`-dən (liqa başına 1 sorğu, 12 saat keşlənir) gəlir. Cədvəli olmayan oyunlar (kubok, yoldaşlıq)
+   yoxlanılmır; statistikası olmayan liqalarda şərt ödənmir — hər ikisi başlıqda sayla görünür.
+000. **Over 3.5 nəticələri** (standart bağlı) — oyun siyahıya düşür, əgər:
    * **ev sahibi** son 2 oyun 2.5 alt (≤ 2 qol), son 6 oyun 3.5 alt (hər biri ≤ 3 qol) **və** son 6 oyunun ən azı
      2-si 2.5 üst (= tam 3 qol) oynayıb;
    * **qonaq** son 2 oyun 2.5 alt **və** son 6 oyunun ən azı 1-i 3.5 üst (≥ 4 qol) oynayıb;
@@ -33,6 +40,23 @@ hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
 3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
    maksimumuna bərabərdir** ("tavan"dadır).
+
+Nümunə (Yellow Card):
+
+```
+🟨 Yellow Card nəticələri — 10.12 Cümə axşamı – 13.12 Bazar
+Meyar: hər iki komanda son 2 oyunda sarı vərəqə 2.5 alt (≤2) və 3-cü və ya 4-cü oyunda 3.5 üst (≥4) · cədvəldə xal fərqi < 6
+Yoxlanıldı: 1 240 oyun · cədvəl şərtini keçən: 410 · uyğun: 6
+
+⚽ 18:00  Everton — Fulham
+   📋 Cədvəl: Everton 24 xal, 9-ci · Fulham 21 xal, 12-ci → fərq 3
+   🏠 Everton: son 2 oyun 2.5 alt, 3-cü və ya 4-cü oyun 3.5 üst
+      • 05.12  Everton 1:0 Palace  🟨 1  2.5 alt ✔
+      • 02.12  Brighton 2:0 Everton  🟨 2  2.5 alt ✔
+      • 29.11  Everton 1:1 Burnley  🟨 4  3.5 üst ✔
+      • 26.11  Leeds 0:2 Everton  🟨 0  3.5 üst ✖
+   🚌 Fulham: ...
+```
 
 Nümunə (Over 3.5):
 
@@ -234,7 +258,10 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
-| `SCREEN_O35` / `SCREEN_O25` / `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / … | ekranları açıb-bağlamaq |
+| `SCREEN_YC` / `SCREEN_O35` / `SCREEN_O25` / `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / … | ekranları açıb-bağlamaq |
+| `YC_UNDER_N` / `YC_UNDER_MAX` | `2` / `2` | hər iki komanda: son N oyunda sarı vərəqə ≤ MAX |
+| `YC_OVER_POSITIONS` / `YC_OVER_MIN` | `3,4` / `4` | sondan bu mövqelərdəki oyunlardan ən azı birində sarı ≥ MIN |
+| `YC_POINTS_DIFF_MAX` | `6` | cədvəldə xal fərqi bu rəqəmdən kiçik olmalıdır |
 | `O35_HOME_UNDER25` / `O35_HOME_UNDER35` | `2` / `6` | ev sahibi: son N oyun 2.5 alt / son K oyun 3.5 alt |
 | `O35_HOME_OVER25_OF` / `O35_HOME_OVER25_MIN` | `6` / `2` | ev sahibi: son K oyunun ən azı M-i 2.5 üst |
 | `O35_AWAY_UNDER25` / `O35_AWAY_OVER35_OF` / `O35_AWAY_OVER35_MIN` | `2` / `6` / `1` | qonaq: son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst |

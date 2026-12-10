@@ -126,6 +126,11 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
+    if s.screen_yc:
+        pos = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
+        screens.append(
+            f"• <b>Yellow Card</b>: hər iki komanda son {s.yc_under_n} oyunda sarı vərəqə 2.5 alt və {pos} oyunda 3.5 üst; "
+            f"cədvəldə xal fərqi &lt; {s.yc_points_diff_max}")
     if s.screen_o35:
         screens.append(
             f"• <b>Over 3.5</b>: ev sahibi son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, "
@@ -301,7 +306,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, "
+        f"Ekranlar: YC {'açıq' if s.screen_yc else 'bağlı'}, Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, "
+        f"Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, "
         f"HT {'açıq' if s.screen_ht else 'bağlı'}, "
         f"BTTS {'açıq' if s.screen_btts else 'bağlı'}, "
         f"xG {'açıq' if s.screen_xg else 'bağlı'}, seriya {'açıq' if s.screen_streak else 'bağlı'}\n"

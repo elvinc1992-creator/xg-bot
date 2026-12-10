@@ -61,6 +61,7 @@ TTL_TEAM = 6 * 60 * 60            # komandanın son oyunları — 6 saat
 TTL_STATS = 30 * 24 * 60 * 60     # bitmiş oyunun statistikası dəyişmir — 30 gün
 TTL_H2H = 24 * 60 * 60            # qarşılıqlı oyunlar
 TTL_ODDS = 6 * 60 * 60            # əmsallar
+TTL_STANDINGS = 12 * 60 * 60      # turnir cədvəli
 
 _NONE_MARKER = {"__none__": True}
 
@@ -293,6 +294,50 @@ class SofaScoreClient:
         if not stats:
             return None
         return parse_xg(stats)
+
+    def event_cards(self, event_id: int) -> Optional[tuple[int, int]]:
+        """(ev sahibinin sarı vərəqəsi, qonağın sarı vərəqəsi) — yoxdursa None."""
+        stats = self.event_statistics(event_id)
+        if not stats:
+            return None
+        for period in stats.get("statistics") or []:
+            if period.get("period") not in (None, "ALL"):
+                continue
+            for group in period.get("groups") or []:
+                for item in group.get("statisticsItems") or []:
+                    key = str(item.get("key") or "").lower()
+                    name = str(item.get("name") or "").lower()
+                    if key == "yellowcards" or name == "yellow cards":
+                        h = item.get("homeValue") if item.get("homeValue") is not None else _to_float(item.get("home"))
+                        a = item.get("awayValue") if item.get("awayValue") is not None else _to_float(item.get("away"))
+                        if h is None or a is None:
+                            return None
+                        return int(h), int(a)
+        return None
+
+    def standings_points(self, league_id, season, home_id: int, away_id: int, event: Optional[dict] = None) -> Optional[dict]:
+        """Eyni cədvəldəki xal: {"home": (xal, yer), "away": (xal, yer), "group": ad}; yoxdursa None."""
+        ut_id = league_id
+        season_id = season
+        if event:
+            ut_id = ut_id or ((event.get("tournament") or {}).get("uniqueTournament") or {}).get("id")
+            season_id = season_id or (event.get("season") or {}).get("id")
+        if ut_id is None or season_id is None:
+            return None
+        try:
+            data = self._get_cached(f"/unique-tournament/{ut_id}/season/{season_id}/standings/total", TTL_STANDINGS)
+        except NotFoundError:
+            return None
+        for table in data.get("standings") or []:
+            rows = {}
+            for row in table.get("rows") or []:
+                tid = (row.get("team") or {}).get("id")
+                if tid is not None:
+                    rows[tid] = (row.get("points"), row.get("position"))
+            h, a = rows.get(home_id), rows.get(away_id)
+            if h and a and h[0] is not None and a[0] is not None:
+                return {"home": (int(h[0]), h[1]), "away": (int(a[0]), a[1]), "group": table.get("name") or ""}
+        return None
 
 
 # ---- əl ilə yoxlama -----------------------------------------------------------
