@@ -37,7 +37,7 @@ jobs:
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # HT 0.5+ şərtləri. Forma qaydaları "ev-qonaq": 3-0 = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt,
       # 0-1 = qonaq son oyunda 1-ci hissə 0.5 alt, 3-1 = hər ikisi eyni anda. Bir neçəsi vergüllə: biri ödənsə kifayətdir.
-      HT_FORM_RULES: "3-0"
+      HT_FORM_RULES: "2-0"
       HT_HOME_UNDER15: "0"         # əlavə şərt: ev sahibi son N oyunda tam oyun 1.5 alt (0 = yoxdur)
       HT_AWAY_UNDER15: "0"         # əlavə şərt: qonaq son 2 oyunda tam oyun 1.5 alt
       HT_H2H_LAST: "5"             # qarşılıqlı son 5 oyun
