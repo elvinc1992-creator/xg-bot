@@ -35,7 +35,7 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # BTTS şərtləri (0 = şərt yoxdur)
-      BTTS_HOME_SCORELESS: "3"     # ev sahibi: son 2 oyunda qol vurmayıb
+      BTTS_HOME_SCORELESS: "2"     # ev sahibi: son 2 oyunda qol vurmayıb
       BTTS_HOME_NO_BTTS: "0"       # ev sahibi: son N oyunda qol-qol olmayıb
       BTTS_HOME_LOST: "1"          # ev sahibi: son 2 oyunun hamısında məğlub
       BTTS_HOME_LOST_OF: "0"       # ev sahibi: son N oyunun ...
