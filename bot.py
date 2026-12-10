@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BotCommand, Message
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -184,9 +184,30 @@ def help_text(chat_id: int) -> str:
     )
 
 
+# Telegram-a qoşulma bəzən müvəqqəti kəsilir (GitHub runner-də "Connection reset by peer");
+# 4-5 dəqiqəlik analizi itirməmək üçün göndərişi bu fasilələrlə təkrarlayırıq (cəmi ~4 dəq).
+SEND_RETRY_DELAYS = (5, 15, 30, 60, 120)
+
+
+async def send_with_retry(bot: Bot, chat_id: int, text: str) -> None:
+    for attempt, delay in enumerate((*SEND_RETRY_DELAYS, None), start=1):
+        try:
+            await bot.send_message(chat_id, text)
+            return
+        except TelegramRetryAfter as exc:            # flood limiti: Telegram özü nə qədər gözləməyi deyir
+            wait = exc.retry_after + 1
+            log.warning("Telegram flood limiti, %d s gözlənilir", wait)
+        except TelegramNetworkError as exc:
+            if delay is None:
+                raise
+            wait = delay
+            log.warning("Telegram şəbəkə xətası (%d-ci cəhd): %s — %d s sonra təkrar", attempt, exc, wait)
+        await asyncio.sleep(wait)
+
+
 async def send_long(bot: Bot, chat_id: int, text: str) -> None:
     for chunk in split_message(text):
-        await bot.send_message(chat_id, chunk)
+        await send_with_retry(bot, chat_id, chunk)
 
 
 async def send_reports(bot: Bot, chat_id: int, result: AnalysisResult) -> None:
@@ -358,7 +379,7 @@ async def daily_job(bot: Bot, dates: list[date] | None = None) -> bool:
             log.exception("Gündəlik analiz xətası")
             for chat_id in targets:
                 try:
-                    await bot.send_message(chat_id, f"❌ Gündəlik analiz xəta ilə bitdi:\n<code>{esc(exc)}</code>")
+                    await send_with_retry(bot, chat_id, f"❌ Gündəlik analiz xəta ilə bitdi:\n<code>{esc(exc)}</code>")
                 except Exception:
                     log.exception("Xəta mesajı göndərilmədi: %s", chat_id)
             return False
