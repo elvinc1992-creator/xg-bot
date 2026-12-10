@@ -52,11 +52,26 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", True))
+    screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", True))
+    screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", False))
     screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", False))
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "Over 3.5" ekranı -------------------------------------------------------------------
+    # Ev sahibi: son N oyun 2.5 alt; son K oyun 3.5 alt (hamısı ≤ 3 qol); son K oyunun ən azı M-i 2.5 üst (= tam 3 qol)
+    o35_home_under25: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER25", "2")))
+    o35_home_under35: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER35", "6")))
+    o35_home_over25_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_OF", "6")))
+    o35_home_over25_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_MIN", "2")))
+    # Qonaq: son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst
+    o35_away_under25: int = field(default_factory=lambda: int(_env("O35_AWAY_UNDER25", "2")))
+    o35_away_over35_of: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_OF", "6")))
+    o35_away_over35_min: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_MIN", "1")))
+    # Qarşılıqlı son N oyunun ən azı M-i 3.5 üst
+    o35_h2h_last: int = field(default_factory=lambda: int(_env("O35_H2H_LAST", "5")))
+    o35_h2h_over35_min: int = field(default_factory=lambda: int(_env("O35_H2H_OVER35_MIN", "2")))
 
     # --- "Over 2.5" ekranı -------------------------------------------------------------------
     # Ev sahibi: son N oyun 2.5 alt (N = MIN..MAX, tam olaraq), seriyadan dərhal əvvəlki K oyun 2.5 üst

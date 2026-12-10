@@ -1,10 +1,15 @@
 # ⚽ Futbol analiz Telegram botu
 
 Qarşıdakı günlərin (standart: bugündən bu həftənin bazar gününə qədər) futbol oyunlarını (bütün liqalar)
-analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Beş ekran var,
+analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Altı ekran var,
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
-00. **Over 2.5 nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+000. **Over 3.5 nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+   * **ev sahibi** son 2 oyun 2.5 alt (≤ 2 qol), son 6 oyun 3.5 alt (hər biri ≤ 3 qol) **və** son 6 oyunun ən azı
+     2-si 2.5 üst (= tam 3 qol) oynayıb;
+   * **qonaq** son 2 oyun 2.5 alt **və** son 6 oyunun ən azı 1-i 3.5 üst (≥ 4 qol) oynayıb;
+   * **aralarındakı son 5 oyunun** ən azı 2-si 3.5 üst olub.
+00. **Over 2.5 nəticələri** (standart bağlı) — oyun siyahıya düşür, əgər:
    * **ev sahibi** son 4 və ya 5 oyunda 2.5 alt oynayıb (cəmi ≤ 2 qol) — tam olaraq: 4-dürsə 5-ci və 6-cı oyun,
      5-dirsə 6-cı və 7-ci oyun 2.5 üst olmalıdır (seriya 6+ olsa keçmir) — `O25_HOME_UNDER_MIN/MAX`, `O25_HOME_OVER_BEFORE`;
    * **qonaq** son oyunda qol vurmayıb və məğlub olub;
@@ -28,6 +33,23 @@ hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
 3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
    maksimumuna bərabərdir** ("tavan"dadır).
+
+Nümunə (Over 3.5):
+
+```
+📊 Over 3.5 nəticələri — 10.12 Cümə axşamı – 13.12 Bazar
+Meyar: ev sahibi son 2 oyun 2.5 alt, son 6 oyun 3.5 alt, son 6 oyunun ən azı 2-si 2.5 üst · qonaq son 2 oyun 2.5 alt, son 6 oyunun ən azı 1-i 3.5 üst · aralarındakı son 5 oyunun ən azı 2-si 3.5 üst
+Yoxlanıldı: 1 240 oyun · forma şərtini keçən: 11 · uyğun: 3
+
+⚽ 18:00  Everton — Fulham
+   🏠 Everton: son 2 oyun 2.5 alt, son 6 oyun 3.5 alt, son 6 oyunda 2 dəfə 2.5 üst
+      • 05.12  Everton 1:0 Palace  2.5✖
+      • ... (6 oyun)
+   🚌 Fulham: son 2 oyun 2.5 alt, son 6 oyunda 1 dəfə 3.5 üst
+      • ... (6 oyun)
+   🔄 Qarşılıqlı son 5 oyun: 3 dəfə 3.5 üst
+      • ... (5 oyun)
+```
 
 Nümunə (Over 2.5):
 
@@ -212,7 +234,11 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
-| `SCREEN_O25` / `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` / `false` / `false` | ekranları açıb-bağlamaq |
+| `SCREEN_O35` / `SCREEN_O25` / `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / … | ekranları açıb-bağlamaq |
+| `O35_HOME_UNDER25` / `O35_HOME_UNDER35` | `2` / `6` | ev sahibi: son N oyun 2.5 alt / son K oyun 3.5 alt |
+| `O35_HOME_OVER25_OF` / `O35_HOME_OVER25_MIN` | `6` / `2` | ev sahibi: son K oyunun ən azı M-i 2.5 üst |
+| `O35_AWAY_UNDER25` / `O35_AWAY_OVER35_OF` / `O35_AWAY_OVER35_MIN` | `2` / `6` / `1` | qonaq: son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst |
+| `O35_H2H_LAST` / `O35_H2H_OVER35_MIN` | `5` / `2` | qarşılıqlı son N oyunun ən azı M-i 3.5 üst |
 | `O25_HOME_UNDER_MIN` / `O25_HOME_UNDER_MAX` / `O25_HOME_OVER_BEFORE` | `4` / `5` / `2` | ev sahibi: son N oyun (N = MIN..MAX, tam olaraq) 2.5 alt, seriyadan əvvəlki K oyun 2.5 üst |
 | `O25_AWAY_SCORELESS` / `O25_AWAY_LOST` | `1` / `1` | qonaq: son N oyunda qolsuz / son M oyunda məğlub |
 | `O25_H2H_LAST` / `O25_H2H_OVER25_MIN` / `O25_H2H_OVER35_MIN` | `5` / `1` / `1` | qarşılıqlı son N oyunun ən azı A-sı 2.5 üst, ən azı B-si 3.5 üst |

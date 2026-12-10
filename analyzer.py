@@ -231,6 +231,22 @@ class O25Check:
 
 
 @dataclass
+class O35Check:
+    """'Over 3.5' ekranı."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_over25_count: int = 0       # ev sahibinin son K oyununda 2.5 üst sayı
+    away_over35_count: int = 0       # qonağın son K oyununda 3.5 üst sayı
+    home_ok: bool = False
+    away_ok: bool = False
+    h2h_over35: int = 0
+    h2h_ok: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -245,6 +261,7 @@ class UpcomingMatch:
     btts: Optional[BttsCheck] = None
     ht: Optional[HtCheck] = None
     o25: Optional[O25Check] = None
+    o35: Optional[O35Check] = None
 
 
 @dataclass
@@ -286,6 +303,11 @@ class AnalysisResult:
     o25_candidates: int = 0           # forma şərtini keçən (h2h yoxlanılan) oyunlar
     o25_errors: int = 0
     screen_o25: bool = False
+    # Over 3.5 ekranı
+    o35_matches: list[UpcomingMatch] = field(default_factory=list)
+    o35_candidates: int = 0
+    o35_errors: int = 0
+    screen_o35: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -328,6 +350,22 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
         if a >= 0 and b >= 0 and (a or b):
             out.append((a, b))
     return out or [(1, 0), (0, 1)]
+
+
+def streak_goals_at_most(past: list[PastMatch], n: int, max_goals: int) -> bool:
+    """Son n oyunun hər birində cəmi qol ≤ max_goals? (n = 0 -> şərt yoxdur; hesab bilinmirsə ödənmir)"""
+    if n <= 0:
+        return True
+    if len(past) < n:
+        return False
+    return all(p.total_goals is not None and p.total_goals <= max_goals for p in past[:n])
+
+
+def count_goals_at_least(past: list[PastMatch], of: int, min_goals: int) -> int:
+    """Son `of` oyunda cəmi qolu ≥ min_goals olan oyunların sayı."""
+    if of <= 0:
+        return 0
+    return sum(1 for p in past[:of] if p.total_goals is not None and p.total_goals >= min_goals)
 
 
 def under25_pattern(past: list[PastMatch], under_min: int, under_max: int, over_before: int) -> tuple[int, bool]:
@@ -484,6 +522,8 @@ class Analyzer:
             self._check_ht(upcoming, progress)
         if s.screen_o25:
             self._check_o25(upcoming, progress)
+        if s.screen_o35:
+            self._check_o35(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -519,7 +559,64 @@ class Analyzer:
             o25_candidates=sum(1 for m in upcoming if m.o25 and m.o25.home_ok and m.o25.away_ok),
             o25_errors=sum(1 for m in upcoming if m.o25 and m.o25.error),
             screen_o25=s.screen_o25,
+            o35_matches=sorted((m for m in upcoming if m.o35 and m.o35.flagged), key=sort_key),
+            o35_candidates=sum(1 for m in upcoming if m.o35 and m.o35.home_ok and m.o35.away_ok),
+            o35_errors=sum(1 for m in upcoming if m.o35 and m.o35.error),
+            screen_o35=s.screen_o35,
         )
+
+    # -- Over 3.5 ekranı ----------------------------------------------------------------
+
+    def _check_o35(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_o35, upcoming, progress, "Over 3.5 şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Over 3.5 yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.o35 = O35Check(error=str(result))
+            else:
+                m.o35 = result
+
+    def check_o35(self, m: UpcomingMatch) -> O35Check:
+        """
+        Ev sahibi: son N oyun 2.5 alt; son K oyun 3.5 alt; son K oyunun ən azı M-i 2.5 üst.
+        Qonaq:     son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst.
+        H2H:       son K oyunun ən azı L-i 3.5 üst.
+        """
+        s = self.settings
+        n_home = max(s.o35_home_under25, s.o35_home_under35, s.o35_home_over25_of, 1)
+        n_away = max(s.o35_away_under25, s.o35_away_over35_of, 1)
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = O35Check(home_matches=home_past, away_matches=away_past)
+
+        check.home_over25_count = count_goals_at_least(home_past, s.o35_home_over25_of, 3)
+        check.home_ok = (
+            len(home_past) >= n_home
+            and streak_goals_at_most(home_past, s.o35_home_under25, 2)
+            and streak_goals_at_most(home_past, s.o35_home_under35, 3)
+            and (s.o35_home_over25_of <= 0 or check.home_over25_count >= s.o35_home_over25_min)
+        )
+        check.away_over35_count = count_goals_at_least(away_past, s.o35_away_over35_of, 4)
+        check.away_ok = (
+            len(away_past) >= n_away
+            and streak_goals_at_most(away_past, s.o35_away_under25, 2)
+            and (s.o35_away_over35_of <= 0 or check.away_over35_count >= s.o35_away_over35_min)
+        )
+        if not (check.home_ok and check.away_ok):
+            return check
+
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.o35_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.o35_h2h_last]]
+        check.h2h_over35 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 4)
+        check.h2h_ok = check.h2h_over35 >= s.o35_h2h_over35_min
+        check.flagged = check.h2h_ok
+        return check
 
     # -- Over 2.5 ekranı ----------------------------------------------------------------
 

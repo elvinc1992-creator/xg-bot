@@ -126,6 +126,12 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
+    if s.screen_o35:
+        screens.append(
+            f"• <b>Over 3.5</b>: ev sahibi son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, "
+            f"son {s.o35_home_over25_of}-da ≥{s.o35_home_over25_min} dəfə 2.5 üst; qonaq son {s.o35_away_under25} oyun 2.5 alt, "
+            f"son {s.o35_away_over35_of}-da ≥{s.o35_away_over35_min} dəfə 3.5 üst; aralarındakı son {s.o35_h2h_last} oyunun "
+            f"ən azı {s.o35_h2h_over35_min}-si 3.5 üst")
     if s.screen_o25:
         from formatter import _cond_text as _ct
         screens.append(
@@ -295,7 +301,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, HT {'açıq' if s.screen_ht else 'bağlı'}, "
+        f"Ekranlar: Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, "
+        f"HT {'açıq' if s.screen_ht else 'bağlı'}, "
         f"BTTS {'açıq' if s.screen_btts else 'bağlı'}, "
         f"xG {'açıq' if s.screen_xg else 'bağlı'}, seriya {'açıq' if s.screen_streak else 'bağlı'}\n"
         f"HT: qaydalar {', '.join(s.ht_form_rules)}; 1.5 alt: ev {s.ht_home_under15} / qonaq {s.ht_away_under15}; "

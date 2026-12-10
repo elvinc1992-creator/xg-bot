@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
+from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -383,9 +383,59 @@ def format_o25(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _o35_block(m, c: O35Check, s) -> list[str]:
+    n_home = max(s.o35_home_under25, s.o35_home_under35, s.o35_home_over25_of, 1)
+    n_away = max(s.o35_away_under25, s.o35_away_over35_of, 1)
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, "
+             f"son {s.o35_home_over25_of} oyunda <b>{c.home_over25_count}</b> dəfə 2.5 üst"]
+    lines += [_o25_line(p) for p in c.home_matches[:n_home]]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s.o35_away_under25} oyun 2.5 alt, "
+                 f"son {s.o35_away_over35_of} oyunda <b>{c.away_over35_count}</b> dəfə 3.5 üst")
+    lines += [_o25_line(p) for p in c.away_matches[:n_away]]
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_over35}</b> dəfə 3.5 üst")
+    lines += [_o25_line(p, with_year=True) for p in c.h2h]
+    return lines
+
+
+def format_o35(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    lines = [
+        f"📊 <b>Over 3.5 nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, son "
+        f"{s.o35_home_over25_of} oyunun ən azı {s.o35_home_over25_min}-si 2.5 üst · qonaq son {s.o35_away_under25} oyun "
+        f"2.5 alt, son {s.o35_away_over35_of} oyunun ən azı {s.o35_away_over35_min}-i 3.5 üst · aralarındakı son "
+        f"{s.o35_h2h_last} oyunun ən azı {s.o35_h2h_over35_min}-si 3.5 üst",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.o35_candidates} · "
+        f"uyğun: <b>{len(res.o35_matches)}</b>",
+    ]
+    if res.o35_errors:
+        lines.append(f"⚠️ {res.o35_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.o35_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.o35_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _o35_block(m, m.o35, s)
+    return "\n".join(lines)
+
+
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_o35:
+        reports.append(format_o35(res, settings))
     if res.screen_o25:
         reports.append(format_o25(res, settings))
     if res.screen_ht:
@@ -398,7 +448,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports
