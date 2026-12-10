@@ -36,11 +36,13 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # HT 0.5+ şərtləri. Forma qaydaları "ev-qonaq": 3-0 = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt,
-      # 0-1 = qonaq son oyunda 1-ci hissə 0.5 alt, 3-1 = hər ikisi eyni anda. Qaydalardan BİRİ ödənsə kifayətdir.
-      HT_FORM_RULES: "3-0,0-3,1-0,0-1"
+      # 0-1 = qonaq son oyunda 1-ci hissə 0.5 alt, 3-1 = hər ikisi eyni anda. Bir neçəsi vergüllə: biri ödənsə kifayətdir.
+      HT_FORM_RULES: "3-0"
+      HT_HOME_UNDER15: "0"         # əlavə şərt: ev sahibi son N oyunda tam oyun 1.5 alt (0 = yoxdur)
+      HT_AWAY_UNDER15: "2"         # əlavə şərt: qonaq son 2 oyunda tam oyun 1.5 alt
       HT_H2H_LAST: "5"             # qarşılıqlı son 5 oyun
       HT_H2H_OVER15_MIN: "3"       # ... ən azı 3-ü 1.5 üst
-      HT_H2H_LAST_HT_OVER: "true"  # son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır
+      HT_H2H_LAST_HT_OVER: "false" # son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır (true/false)
       # BTTS şərtləri (0 = şərt yoxdur)
       BTTS_HOME_SCORELESS: "2"     # ev sahibi: son 2 oyunda qol vurmayıb
       BTTS_HOME_NO_BTTS: "0"       # ev sahibi: son N oyunda qol-qol olmayıb
