@@ -204,6 +204,7 @@ class HtCheck:
     away_matches: list[PastMatch] = field(default_factory=list)
     h2h: list[PastMatch] = field(default_factory=list)
     rule: Optional[tuple[int, int]] = None     # ödənən forma qaydası (ev N, qonaq M)
+    under15_ok: bool = True                    # əlavə "son N oyun 1.5 alt" şərtləri
     form_ok: bool = False
     ht_missing: bool = False                   # 1-ci hissə hesabı tapılmayan oyun var
     h2h_over15: int = 0
@@ -305,6 +306,15 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
         if a >= 0 and b >= 0 and (a or b):
             out.append((a, b))
     return out or [(1, 0), (0, 1)]
+
+
+def _under15_streak(past: list[PastMatch], n: int) -> bool:
+    """Son n oyunun hər birində tam oyun 1.5 alt (cəmi ≤ 1 qol)? n = 0 -> şərt yoxdur."""
+    if n <= 0:
+        return True
+    if len(past) < n:
+        return False
+    return all(p.total_goals is not None and p.total_goals <= 1 for p in past[:n])
 
 
 def _ht_under_streak(past: list[PastMatch], n: int) -> bool:
@@ -480,8 +490,8 @@ class Analyzer:
         """
         s = self.settings
         rules = parse_ht_rules(s.ht_form_rules)
-        n_home = max([r[0] for r in rules] + [1])
-        n_away = max([r[1] for r in rules] + [1])
+        n_home = max([r[0] for r in rules] + [s.ht_home_under15, 1])
+        n_away = max([r[1] for r in rules] + [s.ht_away_under15, 1])
         home_events = self.client.team_last_events(m.home_id, min_count=n_home)
         away_events = self.client.team_last_events(m.away_id, min_count=n_away)
         if s.ignore_friendlies:
@@ -495,8 +505,10 @@ class Analyzer:
         for n, k in rules:
             if _ht_under_streak(home_past, n) and _ht_under_streak(away_past, k):
                 check.rule = (n, k)
-                check.form_ok = True
                 break
+        check.under15_ok = (_under15_streak(home_past, s.ht_home_under15)
+                            and _under15_streak(away_past, s.ht_away_under15))
+        check.form_ok = check.rule is not None and check.under15_ok
         if not check.form_ok:
             return check
 

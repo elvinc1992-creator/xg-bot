@@ -228,14 +228,16 @@ def _ht_text(p: PastMatch) -> str:
     return f"(HT {p.home_ht}:{p.away_ht})"
 
 
-def _ht_line(p: PastMatch, mark_ht: bool = True, mark_over15: bool = False, with_year: bool = False) -> str:
+def _ht_line(p: PastMatch, mark_ht: bool = True, mark_over15: bool = False, with_year: bool = False,
+             show_ht: bool = True) -> str:
     when = f"{p.start:%d.%m.%Y}" if with_year else f"{p.start:%d.%m}"
     marks = ""
     if mark_ht:
         marks += "  " + ("?" if p.ht_total is None else ("HT✖" if p.ht_total == 0 else "HT✔"))
     if mark_over15:
         marks += "  " + ("?" if p.total_goals is None else ("1.5✔" if p.total_goals >= 2 else "1.5✖"))
-    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)} {_ht_text(p)}{marks}"
+    ht = f" {_ht_text(p)}" if show_ht else ""
+    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}{ht}{marks}"
 
 
 def _rule_text(rule) -> str:
@@ -248,15 +250,27 @@ def _rule_text(rule) -> str:
     return " və ".join(parts)
 
 
+def _extra_text(s) -> str:
+    parts = []
+    if s.ht_home_under15:
+        parts.append(f"ev sahibi son {s.ht_home_under15} oyunda 1.5 alt")
+    if s.ht_away_under15:
+        parts.append(f"qonaq son {s.ht_away_under15} oyunda 1.5 alt")
+    return ", ".join(parts)
+
+
 def _ht_block(m, c: HtCheck, s) -> list[str]:
     n, k = c.rule or (0, 0)
-    lines = [f"   ✅ Forma: {_rule_text(c.rule)}" if c.rule else "   ✅ Forma"]
-    if n:
+    form = _rule_text(c.rule) if c.rule else ""
+    extra = _extra_text(s)
+    lines = [f"   ✅ Forma: {form}{' · ' if form and extra else ''}{extra}"]
+    n_show, k_show = max(n, s.ht_home_under15), max(k, s.ht_away_under15)
+    if n_show:
         lines.append(f"   🏠 <b>{esc(m.home_name)}</b>:")
-        lines += [_ht_line(p) for p in c.home_matches[:n]]
-    if k:
+        lines += [_ht_line(p, mark_ht=bool(n), mark_over15=bool(s.ht_home_under15)) for p in c.home_matches[:n_show]]
+    if k_show:
         lines.append(f"   🚌 <b>{esc(m.away_name)}</b>:")
-        lines += [_ht_line(p) for p in c.away_matches[:k]]
+        lines += [_ht_line(p, mark_ht=bool(k), mark_over15=bool(s.ht_away_under15)) for p in c.away_matches[:k_show]]
     last = ""
     if s.ht_h2h_last_ht_over and c.h2h:
         last = f", son oyunun 1-ci hissəsi {'0.5 üst ✔' if c.last_h2h_ht_over else '0.5 alt ✖'}"
@@ -270,10 +284,14 @@ def format_ht(res: AnalysisResult, settings=None) -> str:
     s = settings or Settings()
     rules = parse_ht_rules(s.ht_form_rules)
     rules_txt = " / ".join(_rule_text(r) for r in rules)
+    if len(rules) > 1:
+        rules_txt = f"(biri kifayətdir) {rules_txt}"
+    extra = _extra_text(s)
+    extra_txt = f" · {extra}" if extra else ""
     last_txt = " · son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst" if s.ht_h2h_last_ht_over else ""
     lines = [
         f"⏱ <b>HT 0.5+ nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: forma (biri kifayətdir): {rules_txt} · aralarındakı son {s.ht_h2h_last} oyunun ən azı "
+        f"Meyar: {rules_txt}{extra_txt} · aralarındakı son {s.ht_h2h_last} oyunun ən azı "
         f"{s.ht_h2h_over15_min}-ü 1.5 üst{last_txt}",
         f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.ht_candidates} · "
         f"uyğun: <b>{len(res.ht_matches)}</b>",

@@ -5,11 +5,11 @@ analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekr
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
 0. **HT 0.5+ nəticələri** (standart açıq) — 1-ci hissədə qol gözlənilən oyunlar. Oyun siyahıya düşür, əgər:
-   * **forma** qaydalarından biri ödənir (`HT_FORM_RULES`, "ev-qonaq" cütləri): standart `3-0,0-3,1-0,0-1` —
-     ev sahibi son 3 oyunda 1-ci hissə 0.5 alt (0:0), **və ya** qonaq son 3 oyunda, **və ya** ev sahibi son oyunda,
-     **və ya** qonaq son oyunda; `3-1` yazsanız "ev sahibi 3 **və** qonaq 1" eyni anda tələb olunur;
+   * **ev sahibi** son 3 oyunda 1-ci hissə 0.5 alt oynayıb (HT 0:0) — `HT_FORM_RULES="3-0"`; "ev-qonaq" cütləri:
+     `0-1` = qonaq son oyunda, `3-1` = ev sahibi 3 **və** qonaq 1; vergüllə bir neçəsi yazılsa biri kifayətdir;
+   * **qonaq** son 2 oyunda tam oyun 1.5 alt oynayıb (cəmi ≤ 1 qol) — `HT_AWAY_UNDER15=2` (ev sahibi üçün `HT_HOME_UNDER15`);
    * **aralarındakı son 5 oyunun** ən azı 3-ü 1.5 üst olub (cəmi ≥ 2 qol);
-   * **son qarşılıqlı oyunun** 1-ci hissəsində qol olub (`HT_H2H_LAST_HT_OVER=false` ilə söndürülür).
+   * istəyə görə: son qarşılıqlı oyunun 1-ci hissəsində qol olub (`HT_H2H_LAST_HT_OVER=true`).
    1-ci hissə hesabları API-Football-un `score.halftime` sahəsindən gəlir; tapılmayan oyunlar şərti ödəmir.
 1. **BTTS nəticələri** (standart bağlı) — oyun siyahıya düşür, əgər:
    * **ev sahibi** son 2 oyunda qol vurmayıb və məğlub olub;
@@ -27,19 +27,22 @@ Nümunə (HT 0.5+):
 
 ```
 ⏱ HT 0.5+ nəticələri — 10.12 Cümə axşamı – 13.12 Bazar
-Meyar: forma (biri kifayətdir): ev sahibi son 3 oyunda 1-ci hissə 0.5 alt / qonaq son 3 oyunda ... · aralarındakı son 5 oyunun ən azı 3-ü 1.5 üst · son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst
+Meyar: ev sahibi son 3 oyunda 1-ci hissə 0.5 alt · qonaq son 2 oyunda 1.5 alt · aralarındakı son 5 oyunun ən azı 3-ü 1.5 üst
 Yoxlanıldı: 1 240 oyun · forma şərtini keçən: 212 · uyğun: 18
 
 📅 Şənbə, 12.12.2026
 
 🏆 England · Premier League
 ⚽ 18:00  Everton — Fulham
-   ✅ Forma: ev sahibi son 3 oyunda 1-ci hissə 0.5 alt
+   ✅ Forma: ev sahibi son 3 oyunda 1-ci hissə 0.5 alt · qonaq son 2 oyunda 1.5 alt
    🏠 Everton:
       • 05.12  Everton 0:2 Palace (HT 0:0)  HT✖
       • 02.12  Brighton 1:1 Everton (HT 0:0)  HT✖
       • 29.11  Everton 0:0 Burnley (HT 0:0)  HT✖
-   🔄 Qarşılıqlı son 5 oyun: 4 dəfə 1.5 üst, son oyunun 1-ci hissəsi 0.5 üst ✔
+   🚌 Fulham:
+      • 05.12  Fulham 0:1 Tottenham (HT 0:1)  1.5✖
+      • 02.12  Forest 0:0 Fulham (HT 0:0)  1.5✖
+   🔄 Qarşılıqlı son 5 oyun: 4 dəfə 1.5 üst
       • 01.03.2026  Everton 2:1 Fulham (HT 1:0)  HT✔  1.5✔
       ...
 ```
@@ -182,9 +185,10 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
 | `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` / `false` | ekranları açıb-bağlamaq |
-| `HT_FORM_RULES` | `3-0,0-3,1-0,0-1` | HT forma qaydaları ("ev-qonaq": son N / son M oyunda 1-ci hissə 0.5 alt); biri kifayətdir |
+| `HT_FORM_RULES` | `3-0` | HT forma qaydaları ("ev-qonaq": son N / son M oyunda 1-ci hissə 0.5 alt); bir neçəsi vergüllə → biri kifayətdir |
+| `HT_HOME_UNDER15` / `HT_AWAY_UNDER15` | `0` / `2` | əlavə şərt: ev sahibi / qonaq son N oyunda tam oyun 1.5 alt (0 = yoxdur) |
 | `HT_H2H_LAST` / `HT_H2H_OVER15_MIN` | `5` / `3` | qarşılıqlı son N oyunun ən azı M-i 1.5 üst |
-| `HT_H2H_LAST_HT_OVER` | `true` | son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır |
+| `HT_H2H_LAST_HT_OVER` | `false` | `true`: son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır |
 | `BTTS_HOME_SCORELESS` / `BTTS_HOME_NO_BTTS` / `BTTS_HOME_LOST` | `2` / `0` / `2` | ev sahibi: son N oyunda qolsuz / qol-qol yox / hamısında məğlub (0 = şərt yoxdur) |
 | `BTTS_HOME_LOST_OF` / `BTTS_HOME_LOST_MIN` | `0` / `0` | ev sahibi: son N oyunun ən azı K-sında məğlub |
 | `BTTS_HOME_MAX_ODDS` / `BTTS_HOME_MIN_XG` | `0` / `0` | ev sahibi: qələbə əmsalı < X / son oyunda xG > Y (0 = şərt yoxdur) |
