@@ -31,18 +31,28 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_HT: "true"            # HT 0.5+ nəticələri (aşağıdakı HT_* şərtləri)
+      SCREEN_O25: "true"           # Over 2.5 nəticələri (aşağıdakı O25_* şərtləri)
+      SCREEN_HT: "false"           # HT 0.5+ nəticələri (aşağıdakı HT_* şərtləri)
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # Over 2.5 şərtləri
+      O25_HOME_UNDER_MIN: "4"      # ev sahibi: son 4–5 oyun (tam olaraq) 2.5 alt ...
+      O25_HOME_UNDER_MAX: "5"
+      O25_HOME_OVER_BEFORE: "2"    # ... və seriyadan dərhal əvvəlki 2 oyun 2.5 üst
+      O25_AWAY_SCORELESS: "1"      # qonaq: son oyunda qol vurmayıb
+      O25_AWAY_LOST: "1"           # qonaq: son oyunda məğlub
+      O25_H2H_LAST: "5"            # qarşılıqlı son 5 oyun
+      O25_H2H_OVER25_MIN: "1"      # ... ən azı 1-i 2.5 üst
+      O25_H2H_OVER35_MIN: "1"      # ... ən azı 1-i 3.5 üst (4+ qollu oyun hər ikisinə sayılır)
       # HT 0.5+ şərtləri. Forma qaydaları "ev-qonaq": 3-0 = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt,
       # 0-1 = qonaq son oyunda 1-ci hissə 0.5 alt, 3-1 = hər ikisi eyni anda. Bir neçəsi vergüllə: biri ödənsə kifayətdir.
-      HT_FORM_RULES: "4-0"
+      HT_FORM_RULES: "3-0"
       HT_HOME_UNDER15: "0"         # əlavə şərt: ev sahibi son N oyunda tam oyun 1.5 alt (0 = yoxdur)
-      HT_AWAY_UNDER15: "1"         # əlavə şərt: qonaq son 2 oyunda tam oyun 1.5 alt
+      HT_AWAY_UNDER15: "2"         # əlavə şərt: qonaq son 2 oyunda tam oyun 1.5 alt
       HT_H2H_LAST: "5"             # qarşılıqlı son 5 oyun
-      HT_H2H_OVER15_MIN: "2"       # ... ən azı 3-ü 1.5 üst
-      HT_H2H_LAST_HT_OVER: "true" # son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır (true/false)
+      HT_H2H_OVER15_MIN: "3"       # ... ən azı 3-ü 1.5 üst
+      HT_H2H_LAST_HT_OVER: "false" # son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır (true/false)
       # BTTS şərtləri (0 = şərt yoxdur)
       BTTS_HOME_SCORELESS: "2"     # ev sahibi: son 2 oyunda qol vurmayıb
       BTTS_HOME_NO_BTTS: "0"       # ev sahibi: son N oyunda qol-qol olmayıb
