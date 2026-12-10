@@ -41,7 +41,7 @@ jobs:
       # Yellow Card şərtləri (hər iki komanda üçün eyni)
       YC_COUNT: "total"            # sarı vərəqə sayı: "total" = oyundakı cəmi (hər iki komanda), "own" = yalnız komandanın özü
       YC_UNDER_N: "2"              # son 2 oyunda sarı vərəqə ...
-      YC_UNDER_MAX: "2"            # ... ≤ 2 ("2.5 alt")
+      YC_UNDER_MAX: "3"            # ... ≤ 2 ("2.5 alt")
       YC_OVER_POSITIONS: "3,4"     # sondan 3-cü və ya 4-cü oyunda ...
       YC_OVER_MIN: "4"             # ... ≥ 4 sarı ("3.5 üst")
       YC_POINTS_DIFF_MAX: "6"      # cədvəldə xal fərqi < 6 (hansının öndə olması fərq etmir)
