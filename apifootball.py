@@ -53,6 +53,7 @@ NOT_STARTED = {"NS", "TBD"}
 IN_PROGRESS = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE", "SUSP", "INT"}
 
 _NONE_MARKER = {"__none__": True}
+CACHE_VER = "v2"                     # normallaşdırılmış fikstur formatı dəyişəndə artırın (köhnə keş atılır)
 
 
 class ApiFootballError(Exception):
@@ -95,6 +96,13 @@ def normalize_fixture(f: dict) -> Optional[dict]:
         "homeScore": {"current": goals.get("home"), "period1": halftime.get("home")},
         "awayScore": {"current": goals.get("away"), "period1": halftime.get("away")},
     }
+
+
+def _stale_format(events: Any) -> bool:
+    """Keşdəki yazı köhnə formatdadırsa (1-ci hissə hesabı sahəsi yoxdur) True — yenidən çəkilir."""
+    if not isinstance(events, list):
+        return True
+    return any("period1" not in (ev.get("homeScore") or {}) for ev in events if isinstance(ev, dict))
 
 
 def _to_float(value: Any) -> Optional[float]:
@@ -241,9 +249,9 @@ class ApiFootballClient:
         return TTL_FUTURE
 
     def fixtures_by_date(self, date_str: str) -> list[dict]:
-        key = f"af:fixtures:{date_str}:{self.timezone}"
+        key = f"af:fixtures:{CACHE_VER}:{date_str}:{self.timezone}"
         hit = self.cache.get(key)
-        if hit is not None:
+        if hit is not None and not _stale_format(hit):
             return hit
         raw = self._request("/fixtures", {"date": date_str, "timezone": self.timezone})
         events = [ev for ev in (normalize_fixture(f) for f in raw) if ev is not None]
@@ -273,7 +281,12 @@ class ApiFootballClient:
                 for ev in evs:
                     self._event_index[ev["id"]] = ev
             self._pool = dict(pool)
-            log.info("Nəticə hovuzu: son %d gün, %d komanda", self.past_days, len(self._pool))
+            total = len(self._event_index)
+            with_ht = sum(1 for ev in self._event_index.values() if (ev.get("homeScore") or {}).get("period1") is not None)
+            log.info("Nəticə hovuzu: son %d gün, %d komanda, %d oyun (1-ci hissə hesabı olan: %d)",
+                     self.past_days, len(self._pool), total, with_ht)
+            if total and with_ht < total * 0.5:
+                log.warning("Oyunların çoxunda 1-ci hissə hesabı yoxdur — keş köhnə ola bilər, növbəti işləmədə yenilənəcək")
             return self._pool
 
     def team_last_events(self, team_id: int, min_count: int = 2) -> list[dict]:
@@ -284,9 +297,9 @@ class ApiFootballClient:
 
     def h2h_last(self, home_id: int, away_id: int, limit: int = 5, event_id: Optional[int] = None) -> list[dict]:
         """İki komandanın son `limit` bitmiş qarşılıqlı oyunu — ən yenisi birinci (bütün turnirlər)."""
-        key = f"af:h2h:{min(home_id, away_id)}-{max(home_id, away_id)}:{limit}"
+        key = f"af:h2h:{CACHE_VER}:{min(home_id, away_id)}-{max(home_id, away_id)}:{limit}"
         hit = self.cache.get(key)
-        if hit is not None:
+        if hit is not None and not _stale_format(hit):
             return hit
         raw = self._request(
             "/fixtures/headtohead",
