@@ -31,23 +31,30 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_BTTS: "true"          # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
+      SCREEN_HT: "true"            # HT 0.5+ nəticələri (aşağıdakı HT_* şərtləri)
+      SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # HT 0.5+ şərtləri. Forma qaydaları "ev-qonaq": 3-0 = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt,
+      # 0-1 = qonaq son oyunda 1-ci hissə 0.5 alt, 3-1 = hər ikisi eyni anda. Qaydalardan BİRİ ödənsə kifayətdir.
+      HT_FORM_RULES: "3-0,0-3,1-0,0-1"
+      HT_H2H_LAST: "5"             # qarşılıqlı son 5 oyun
+      HT_H2H_OVER15_MIN: "3"       # ... ən azı 3-ü 1.5 üst
+      HT_H2H_LAST_HT_OVER: "true"  # son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır
       # BTTS şərtləri (0 = şərt yoxdur)
-      BTTS_HOME_SCORELESS: "3"     # ev sahibi: son 2 oyunda qol vurmayıb
+      BTTS_HOME_SCORELESS: "2"     # ev sahibi: son 2 oyunda qol vurmayıb
       BTTS_HOME_NO_BTTS: "0"       # ev sahibi: son N oyunda qol-qol olmayıb
-      BTTS_HOME_LOST: "1"          # ev sahibi: son 2 oyunun hamısında məğlub
+      BTTS_HOME_LOST: "2"          # ev sahibi: son 2 oyunun hamısında məğlub
       BTTS_HOME_LOST_OF: "0"       # ev sahibi: son N oyunun ...
       BTTS_HOME_LOST_MIN: "0"      # ... ən azı K-sında məğlub
       BTTS_HOME_MAX_ODDS: "0"      # ev sahibinin qələbə əmsalı < X (0 = şərt yoxdur)
       BTTS_HOME_MIN_XG: "0"        # ev sahibi: son oyunda xG > X (0 = şərt yoxdur)
-      BTTS_AWAY_SCORELESS: "1"     # qonaq: son N oyunda qol vurmayıb
-      BTTS_AWAY_NO_BTTS: "0"       # qonaq: son 4 oyunda qol-qol olmayıb
-      BTTS_AWAY_LOST: "1"          # qonaq: son N oyunun hamısında məğlub
-      BTTS_AWAY_LOST_OF: "0"       # qonaq: son 4 oyunun ...
-      BTTS_AWAY_LOST_MIN: "0"      # ... ən azı 2-sində məğlub
-      BTTS_AWAY_MAX_ODDS: "2"      # qonağın qələbə əmsalı < X (0 = şərt yoxdur)
+      BTTS_AWAY_SCORELESS: "0"     # qonaq: son N oyunda qol vurmayıb
+      BTTS_AWAY_NO_BTTS: "4"       # qonaq: son 4 oyunda qol-qol olmayıb
+      BTTS_AWAY_LOST: "0"          # qonaq: son N oyunun hamısında məğlub
+      BTTS_AWAY_LOST_OF: "4"       # qonaq: son 4 oyunun ...
+      BTTS_AWAY_LOST_MIN: "2"      # ... ən azı 2-sində məğlub
+      BTTS_AWAY_MAX_ODDS: "0"      # qonağın qələbə əmsalı < X (0 = şərt yoxdur)
       BTTS_AWAY_MIN_XG: "0"        # qonaq: son oyunda xG > X (0 = şərt yoxdur)
       BTTS_H2H_LAST: "5"           # qarşılıqlı son 5 oyun
       BTTS_H2H_MIN: "2"            # ... ən azı 2-si qol-qol
