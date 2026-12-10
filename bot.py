@@ -33,7 +33,7 @@ from analyzer import Analyzer, AnalysisResult, parse_date_args
 from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
-from formatter import esc, fmt_num, format_reports, split_message
+from formatter import esc, fmt_num, format_reports, split_message, yc_count_label
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -129,7 +129,7 @@ def help_text(chat_id: int) -> str:
     if s.screen_yc:
         pos = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
         screens.append(
-            f"• <b>Yellow Card</b>: hər iki komanda son {s.yc_under_n} oyunda sarı vərəqə 2.5 alt və {pos} oyunda 3.5 üst; "
+            f"• <b>Yellow Card</b>: hər iki komanda son {s.yc_under_n} oyunda {yc_count_label(s)} 2.5 alt və {pos} oyunda 3.5 üst; "
             f"cədvəldə xal fərqi &lt; {s.yc_points_diff_max}")
     if s.screen_o35:
         screens.append(

@@ -61,8 +61,10 @@ class Settings:
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
 
     # --- "Yellow Card" ekranı ---------------------------------------------------------------
-    # Hər iki komanda: son N oyunda öz sarı vərəqəsi ≤ UNDER_MAX ("2.5 alt"); OVER_POSITIONS-dakı oyunlardan
-    # (3 = sondan 3-cü) ən azı birində ≥ OVER_MIN ("3.5 üst"); cədvəldə xal fərqi < POINTS_DIFF_MAX
+    # Hər iki komanda: son N oyunda sarı vərəqə ≤ UNDER_MAX ("2.5 alt"); OVER_POSITIONS-dakı oyunlardan
+    # (3 = sondan 3-cü) ən azı birində ≥ OVER_MIN ("3.5 üst"); cədvəldə xal fərqi < POINTS_DIFF_MAX.
+    # YC_COUNT: "total" — oyundakı bütün sarı vərəqələr (hər iki komanda birlikdə); "own" — yalnız komandanın özü
+    yc_count: str = field(default_factory=lambda: _env("YC_COUNT", "total").strip().lower())
     yc_under_n: int = field(default_factory=lambda: int(_env("YC_UNDER_N", "2")))
     yc_under_max: int = field(default_factory=lambda: int(_env("YC_UNDER_MAX", "2")))
     yc_over_positions: list[int] = field(

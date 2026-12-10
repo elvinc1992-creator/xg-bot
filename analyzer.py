@@ -121,6 +121,21 @@ class PastMatch:
     yellow_against: Optional[int] = None
 
     @property
+    def yellow_total(self) -> Optional[int]:
+        """Oyundakı bütün sarı vərəqələr (hər iki komanda)."""
+        if self.yellow_for is None or self.yellow_against is None:
+            return None
+        return self.yellow_for + self.yellow_against
+
+    @property
+    def yellow_home(self) -> Optional[int]:
+        return self.yellow_for if self.is_home else self.yellow_against
+
+    @property
+    def yellow_away(self) -> Optional[int]:
+        return self.yellow_against if self.is_home else self.yellow_for
+
+    @property
     def goals_for(self) -> Optional[int]:
         return self.home_goals if self.is_home else self.away_goals
 
@@ -380,19 +395,27 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
     return out or [(1, 0), (0, 1)]
 
 
-def yellow_form_ok(past: list[PastMatch], under_n: int, under_max: int, over_positions: list[int], over_min: int) -> bool:
+def yellow_count(p: PastMatch, count: str = "total") -> Optional[int]:
+    """count="total" — oyundakı bütün sarı vərəqələr (hər iki komanda); "own" — yalnız komandanın özü."""
+    return p.yellow_for if count == "own" else p.yellow_total
+
+
+def yellow_form_ok(past: list[PastMatch], under_n: int, under_max: int, over_positions: list[int], over_min: int,
+                   count: str = "total") -> bool:
     """
     past — ən yenisi birinci. Son under_n oyunda sarı vərəqə ≤ under_max VƏ over_positions-dakı oyunlardan
-    (1 = ən son) ən azı birində sarı vərəqə ≥ over_min. Statistika bilinmirsə ödənmir.
+    (1 = ən son) ən azı birində sarı vərəqə ≥ over_min. Sarı vərəqə sayı `count`-a görə oyunun cəmi və ya
+    komandanın özü. Statistika bilinmirsə ödənmir.
     """
     need = max([under_n] + list(over_positions) + [1])
     if len(past) < need:
         return False
-    if any(p.yellow_for is None or p.yellow_for > under_max for p in past[:under_n]):
+    vals = [yellow_count(p, count) for p in past]
+    if any(v is None or v > under_max for v in vals[:under_n]):
         return False
     if not over_positions:
         return True
-    return any(past[pos - 1].yellow_for is not None and past[pos - 1].yellow_for >= over_min
+    return any(vals[pos - 1] is not None and vals[pos - 1] >= over_min
                for pos in over_positions if 1 <= pos <= len(past))
 
 
@@ -678,8 +701,10 @@ class Analyzer:
             for p in c.home_matches + c.away_matches:
                 self._fill_cards(p)
             c.cards_missing = any(p.yellow_for is None for p in c.home_matches[:n_need] + c.away_matches[:n_need])
-            c.home_ok = yellow_form_ok(c.home_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min)
-            c.away_ok = yellow_form_ok(c.away_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min)
+            c.home_ok = yellow_form_ok(c.home_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min,
+                                       s.yc_count)
+            c.away_ok = yellow_form_ok(c.away_matches, s.yc_under_n, s.yc_under_max, s.yc_over_positions, s.yc_over_min,
+                                       s.yc_count)
             c.flagged = c.table_ok and c.home_ok and c.away_ok
             return c
 

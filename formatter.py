@@ -5,7 +5,8 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, YcCheck, btts_no, parse_ht_rules
+from analyzer import (AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, YcCheck,
+                      btts_no, parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -432,16 +433,26 @@ def format_o35(res: AnalysisResult, settings=None) -> str:
 
 
 def _yc_line(p: PastMatch, pos: int, s) -> str:
-    yc = "?" if p.yellow_for is None else str(p.yellow_for)
+    v = yellow_count(p, s.yc_count)
+    if v is None:
+        yc = "?"
+    elif s.yc_count == "own":
+        yc = str(v)
+    else:
+        yc = f"{v} ({p.yellow_home}+{p.yellow_away})"      # cəmi (ev sahibi + qonaq)
     if pos <= s.yc_under_n:
-        mark = "?" if p.yellow_for is None else ("✔" if p.yellow_for <= s.yc_under_max else "✖")
+        mark = "?" if v is None else ("✔" if v <= s.yc_under_max else "✖")
         tag = f"2.5 alt {mark}"
     elif pos in s.yc_over_positions:
-        mark = "?" if p.yellow_for is None else ("✔" if p.yellow_for >= s.yc_over_min else "✖")
+        mark = "?" if v is None else ("✔" if v >= s.yc_over_min else "✖")
         tag = f"3.5 üst {mark}"
     else:
         tag = ""
     return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  🟨 {yc}  {tag}".rstrip()
+
+
+def yc_count_label(s) -> str:
+    return "komandanın öz sarı vərəqəsi" if s.yc_count == "own" else "oyundakı cəmi sarı vərəqə"
 
 
 def _rank(r) -> str:
@@ -471,8 +482,8 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     pos_txt = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
     lines = [
         f"🟨 <b>Yellow Card nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: hər iki komanda son {s.yc_under_n} oyunda sarı vərəqə 2.5 alt (≤{s.yc_under_max}) və {pos_txt} oyunda "
-        f"3.5 üst (≥{s.yc_over_min}) · cədvəldə xal fərqi &lt; {s.yc_points_diff_max}",
+        f"Meyar: hər iki komanda son {s.yc_under_n} oyunda {yc_count_label(s)} 2.5 alt (≤{s.yc_under_max}) və "
+        f"{pos_txt} oyunda 3.5 üst (≥{s.yc_over_min}) · cədvəldə xal fərqi &lt; {s.yc_points_diff_max}",
         f"Yoxlanıldı: {res.events_checked} oyun · cədvəl şərtini keçən: {res.yc_candidates} · "
         f"uyğun: <b>{len(res.yc_matches)}</b>",
     ]
