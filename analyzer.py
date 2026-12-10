@@ -215,6 +215,22 @@ class HtCheck:
 
 
 @dataclass
+class O25Check:
+    """'Over 2.5' ekranı: ev sahibinin 2.5 alt seriyası, qonağın son oyunu, qarşılıqlı oyunlar."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    under_streak: int = 0            # ev sahibinin son ardıcıl 2.5 alt oyunlarının sayı
+    home_ok: bool = False
+    away_ok: bool = False
+    h2h_over25: int = 0
+    h2h_over35: int = 0
+    h2h_ok: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -228,6 +244,7 @@ class UpcomingMatch:
     streak_flags: list[StreakCheck] = field(default_factory=list)
     btts: Optional[BttsCheck] = None
     ht: Optional[HtCheck] = None
+    o25: Optional[O25Check] = None
 
 
 @dataclass
@@ -264,6 +281,11 @@ class AnalysisResult:
     ht_missing: int = 0               # 1-ci hissə hesabı tapılmayan oyunlar
     ht_errors: int = 0
     screen_ht: bool = False
+    # Over 2.5 ekranı
+    o25_matches: list[UpcomingMatch] = field(default_factory=list)
+    o25_candidates: int = 0           # forma şərtini keçən (h2h yoxlanılan) oyunlar
+    o25_errors: int = 0
+    screen_o25: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -306,6 +328,28 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
         if a >= 0 and b >= 0 and (a or b):
             out.append((a, b))
     return out or [(1, 0), (0, 1)]
+
+
+def under25_pattern(past: list[PastMatch], under_min: int, under_max: int, over_before: int) -> tuple[int, bool]:
+    """
+    past — ən yenisi birinci. Son ardıcıl 2.5 alt (cəmi ≤ 2 qol) oyunların sayı N hesablanır.
+    Şərt: under_min ≤ N ≤ under_max və seriyadan dərhal əvvəlki over_before oyunun hamısı 2.5 üst (cəmi ≥ 3).
+    Qaytarır: (N, ödənir?)
+    """
+    n = 0
+    for p in past:
+        if p.total_goals is not None and p.total_goals <= 2:
+            n += 1
+        else:
+            break
+    if n < under_min or n > under_max:
+        return n, False
+    if n == len(past):                      # seriya məlumatın sonuna qədər gedir — bitdiyi bilinmir
+        return n, False
+    before = past[n:n + over_before]
+    if len(before) < over_before:
+        return n, False
+    return n, all(p.total_goals is not None and p.total_goals >= 3 for p in before)
 
 
 def _under15_streak(past: list[PastMatch], n: int) -> bool:
@@ -438,6 +482,8 @@ class Analyzer:
             self._check_btts(upcoming, progress)
         if s.screen_ht:
             self._check_ht(upcoming, progress)
+        if s.screen_o25:
+            self._check_o25(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -469,7 +515,55 @@ class Analyzer:
             ht_missing=sum(1 for m in upcoming if m.ht and m.ht.ht_missing),
             ht_errors=sum(1 for m in upcoming if m.ht and m.ht.error),
             screen_ht=s.screen_ht,
+            o25_matches=sorted((m for m in upcoming if m.o25 and m.o25.flagged), key=sort_key),
+            o25_candidates=sum(1 for m in upcoming if m.o25 and m.o25.home_ok and m.o25.away_ok),
+            o25_errors=sum(1 for m in upcoming if m.o25 and m.o25.error),
+            screen_o25=s.screen_o25,
         )
+
+    # -- Over 2.5 ekranı ----------------------------------------------------------------
+
+    def _check_o25(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_o25, upcoming, progress, "Over 2.5 şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Over 2.5 yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.o25 = O25Check(error=str(result))
+            else:
+                m.o25 = result
+
+    def check_o25(self, m: UpcomingMatch) -> O25Check:
+        """
+        Ev sahibi: son N oyun 2.5 alt (N tam olaraq MIN..MAX arasında) və seriyadan əvvəlki K oyun 2.5 üst.
+        Qonaq:     son N oyunda qol vurmayıb və son M oyunda məğlub.
+        H2H:       son K oyunun ən azı A-sı 2.5 üst və ən azı B-si 3.5 üst.
+        """
+        s = self.settings
+        n_home = s.o25_home_under_max + s.o25_home_over_before + 1   # +1: seriyanın MAX-dan uzun olmadığını görmək üçün
+        n_away = max(s.o25_away_scoreless, s.o25_away_lost, 1)
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = O25Check(home_matches=home_past, away_matches=away_past)
+
+        check.under_streak, check.home_ok = under25_pattern(
+            home_past, s.o25_home_under_min, s.o25_home_under_max, s.o25_home_over_before)
+        check.away_ok = _form_ok(away_past, s.o25_away_scoreless, 0, s.o25_away_lost)
+        if not (check.home_ok and check.away_ok):
+            return check
+
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.o25_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.o25_h2h_last]]
+        check.h2h_over25 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 3)
+        check.h2h_over35 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 4)
+        check.h2h_ok = check.h2h_over25 >= s.o25_h2h_over25_min and check.h2h_over35 >= s.o25_h2h_over35_min
+        check.flagged = check.h2h_ok
+        return check
 
     # -- HT 0.5+ ekranı ---------------------------------------------------------------
 

@@ -1,10 +1,16 @@
 # ⚽ Futbol analiz Telegram botu
 
 Qarşıdakı günlərin (standart: bugündən bu həftənin bazar gününə qədər) futbol oyunlarını (bütün liqalar)
-analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Dörd ekran var,
+analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Beş ekran var,
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
-0. **HT 0.5+ nəticələri** (standart açıq) — 1-ci hissədə qol gözlənilən oyunlar. Oyun siyahıya düşür, əgər:
+00. **Over 2.5 nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+   * **ev sahibi** son 4 və ya 5 oyunda 2.5 alt oynayıb (cəmi ≤ 2 qol) — tam olaraq: 4-dürsə 5-ci və 6-cı oyun,
+     5-dirsə 6-cı və 7-ci oyun 2.5 üst olmalıdır (seriya 6+ olsa keçmir) — `O25_HOME_UNDER_MIN/MAX`, `O25_HOME_OVER_BEFORE`;
+   * **qonaq** son oyunda qol vurmayıb və məğlub olub;
+   * **aralarındakı son 5 oyunun** ən azı 1-i 2.5 üst (≥ 3 qol) **və** ən azı 1-i 3.5 üst (≥ 4 qol; belə oyun
+     hər iki şərtə sayılır).
+0. **HT 0.5+ nəticələri** (standart bağlı) — 1-ci hissədə qol gözlənilən oyunlar. Oyun siyahıya düşür, əgər:
    * **ev sahibi** son 3 oyunda 1-ci hissə 0.5 alt oynayıb (HT 0:0) — `HT_FORM_RULES="3-0"`; "ev-qonaq" cütləri:
      `0-1` = qonaq son oyunda, `3-1` = ev sahibi 3 **və** qonaq 1; vergüllə bir neçəsi yazılsa biri kifayətdir;
    * **qonaq** son 2 oyunda tam oyun 1.5 alt oynayıb (cəmi ≤ 1 qol) — `HT_AWAY_UNDER15=2` (ev sahibi üçün `HT_HOME_UNDER15`);
@@ -22,6 +28,28 @@ hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
 3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
    maksimumuna bərabərdir** ("tavan"dadır).
+
+Nümunə (Over 2.5):
+
+```
+📈 Over 2.5 nəticələri — 10.12 Cümə axşamı – 13.12 Bazar
+Meyar: ev sahibi son 4–5 oyun 2.5 alt və seriyadan əvvəlki 2 oyun 2.5 üst · qonaq son 1 oyunda qolsuz, son 1 oyunda məğlub · aralarındakı son 5 oyunun ən azı 1-i 2.5 üst və ən azı 1-i 3.5 üst
+Yoxlanıldı: 1 240 oyun · forma şərtini keçən: 9 · uyğun: 4
+
+⚽ 18:00  Everton — Fulham
+   🏠 Everton: son 4 oyun 2.5 alt, ondan əvvəlki 2 oyun 2.5 üst
+      • 05.12  Everton 1:0 Palace  2.5✖
+      • 02.12  Brighton 2:0 Everton  2.5✖
+      • 29.11  Everton 1:1 Burnley  2.5✖
+      • 26.11  Leeds 0:2 Everton  2.5✖
+      • 22.11  Everton 2:1 Wolves  2.5✔
+      • 19.11  Villa 3:1 Everton  3.5✔
+   🚌 Fulham: son 1 oyunda qolsuz, son 1 oyunda məğlub
+      • 05.12  Fulham 0:1 Tottenham
+   🔄 Qarşılıqlı son 5 oyun: 2 dəfə 2.5 üst, 1 dəfə 3.5 üst
+      • 01.03.2026  Everton 2:1 Fulham  2.5✔
+      ...
+```
 
 Nümunə (HT 0.5+):
 
@@ -184,7 +212,10 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
-| `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` / `false` | ekranları açıb-bağlamaq |
+| `SCREEN_O25` / `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` / `false` / `false` | ekranları açıb-bağlamaq |
+| `O25_HOME_UNDER_MIN` / `O25_HOME_UNDER_MAX` / `O25_HOME_OVER_BEFORE` | `4` / `5` / `2` | ev sahibi: son N oyun (N = MIN..MAX, tam olaraq) 2.5 alt, seriyadan əvvəlki K oyun 2.5 üst |
+| `O25_AWAY_SCORELESS` / `O25_AWAY_LOST` | `1` / `1` | qonaq: son N oyunda qolsuz / son M oyunda məğlub |
+| `O25_H2H_LAST` / `O25_H2H_OVER25_MIN` / `O25_H2H_OVER35_MIN` | `5` / `1` / `1` | qarşılıqlı son N oyunun ən azı A-sı 2.5 üst, ən azı B-si 3.5 üst |
 | `HT_FORM_RULES` | `3-0` | HT forma qaydaları ("ev-qonaq": son N / son M oyunda 1-ci hissə 0.5 alt); bir neçəsi vergüllə → biri kifayətdir |
 | `HT_HOME_UNDER15` / `HT_AWAY_UNDER15` | `0` / `2` | əlavə şərt: ev sahibi / qonaq son N oyunda tam oyun 1.5 alt (0 = yoxdur) |
 | `HT_H2H_LAST` / `HT_H2H_OVER15_MIN` | `5` / `3` | qarşılıqlı son N oyunun ən azı M-i 1.5 üst |

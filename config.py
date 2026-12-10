@@ -52,10 +52,24 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", True))
+    screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", True))
+    screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", False))
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "Over 2.5" ekranı -------------------------------------------------------------------
+    # Ev sahibi: son N oyun 2.5 alt (N = MIN..MAX, tam olaraq), seriyadan dərhal əvvəlki K oyun 2.5 üst
+    o25_home_under_min: int = field(default_factory=lambda: int(_env("O25_HOME_UNDER_MIN", "4")))
+    o25_home_under_max: int = field(default_factory=lambda: int(_env("O25_HOME_UNDER_MAX", "5")))
+    o25_home_over_before: int = field(default_factory=lambda: int(_env("O25_HOME_OVER_BEFORE", "2")))
+    # Qonaq: son N oyunda qol vurmayıb və son M oyunda məğlub (0 = şərt yoxdur)
+    o25_away_scoreless: int = field(default_factory=lambda: int(_env("O25_AWAY_SCORELESS", "1")))
+    o25_away_lost: int = field(default_factory=lambda: int(_env("O25_AWAY_LOST", "1")))
+    # Qarşılıqlı son N oyunun ən azı A-sı 2.5 üst və ən azı B-si 3.5 üst
+    o25_h2h_last: int = field(default_factory=lambda: int(_env("O25_H2H_LAST", "5")))
+    o25_h2h_over25_min: int = field(default_factory=lambda: int(_env("O25_H2H_OVER25_MIN", "1")))
+    o25_h2h_over35_min: int = field(default_factory=lambda: int(_env("O25_H2H_OVER35_MIN", "1")))
 
     # --- "HT 0.5+" ekranı (1-ci hissədə qol) -------------------------------------------
     # Forma qaydaları "ev-qonaq" cütləri kimi, vergüllə: "3-0" = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt;

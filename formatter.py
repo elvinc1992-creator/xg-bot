@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, BttsCheck, HtCheck, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
+from analyzer import AnalysisResult, BttsCheck, HtCheck, O25Check, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -320,9 +320,74 @@ def format_ht(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _goals_mark(p: PastMatch) -> str:
+    t = p.total_goals
+    if t is None:
+        return "?"
+    if t >= 4:
+        return "3.5✔"
+    if t == 3:
+        return "2.5✔"
+    return "2.5✖"
+
+
+def _o25_line(p: PastMatch, with_year: bool = False) -> str:
+    when = f"{p.start:%d.%m.%Y}" if with_year else f"{p.start:%d.%m}"
+    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}  {_goals_mark(p)}"
+
+
+def _o25_block(m, c: O25Check, s) -> list[str]:
+    n = c.under_streak
+    k = s.o25_home_over_before
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {n} oyun 2.5 alt, ondan əvvəlki {k} oyun 2.5 üst"]
+    lines += [_o25_line(p) for p in c.home_matches[:n + k]]
+    away_cond = _cond_text(s.o25_away_scoreless, 0, s.o25_away_lost, 0)
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: {away_cond}")
+    lines += [_match_line(p) for p in c.away_matches[:max(s.o25_away_scoreless, s.o25_away_lost, 1)]]
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_over25}</b> dəfə 2.5 üst, <b>{c.h2h_over35}</b> dəfə 3.5 üst")
+    lines += [_o25_line(p, with_year=True) for p in c.h2h]
+    return lines
+
+
+def format_o25(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    lines = [
+        f"📈 <b>Over 2.5 nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi son {s.o25_home_under_min}–{s.o25_home_under_max} oyun 2.5 alt və seriyadan əvvəlki "
+        f"{s.o25_home_over_before} oyun 2.5 üst · qonaq {_cond_text(s.o25_away_scoreless, 0, s.o25_away_lost, 0)} · "
+        f"aralarındakı son {s.o25_h2h_last} oyunun ən azı {s.o25_h2h_over25_min}-i 2.5 üst və ən azı "
+        f"{s.o25_h2h_over35_min}-i 3.5 üst",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.o25_candidates} · "
+        f"uyğun: <b>{len(res.o25_matches)}</b>",
+    ]
+    if res.o25_errors:
+        lines.append(f"⚠️ {res.o25_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.o25_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.o25_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _o25_block(m, m.o25, s)
+    return "\n".join(lines)
+
+
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_o25:
+        reports.append(format_o25(res, settings))
     if res.screen_ht:
         reports.append(format_ht(res, settings))
     if res.screen_btts:
@@ -333,7 +398,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports
