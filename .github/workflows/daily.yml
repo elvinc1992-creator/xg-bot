@@ -110,7 +110,7 @@ jobs:
       # Keş (data/cache.sqlite) işləmələr arasında saxlanılır: köhnə günlərin nəticələri, xG-lər və
       # "hansı liqada xG yoxdur" yaddaşı yenidən soruşulmur -> gündəlik sorğu sayı kəskin azalır
       - name: Keşi bərpa et
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data
           key: xg-data-${{ github.run_id }}
@@ -128,3 +128,11 @@ jobs:
       - name: Analiz və Telegram hesabatı
         if: github.event.inputs.rejim == '' || github.event.inputs.rejim == 'analiz'
         run: python bot.py --once
+
+      # Keş iş uğursuz bitəndə də (məs. Telegram-a qoşulmayanda) saxlanılır ki, çəkilmiş məlumat itməsin
+      - name: Keşi yadda saxla
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: xg-data-${{ github.run_id }}
