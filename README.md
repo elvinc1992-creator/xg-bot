@@ -1,10 +1,17 @@
 # ⚽ Futbol analiz Telegram botu
 
 Qarşıdakı günlərin (standart: bugündən bu həftənin bazar gününə qədər) futbol oyunlarını (bütün liqalar)
-analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Üç ekran var,
+analiz edir və aktiv "ekran"ların nəticəsini Telegram-a göndərir (hər ekran ayrıca mesaj). Dörd ekran var,
 hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 
-1. **BTTS nəticələri** (standart açıq) — oyun siyahıya düşür, əgər:
+0. **HT 0.5+ nəticələri** (standart açıq) — 1-ci hissədə qol gözlənilən oyunlar. Oyun siyahıya düşür, əgər:
+   * **forma** qaydalarından biri ödənir (`HT_FORM_RULES`, "ev-qonaq" cütləri): standart `3-0,0-3,1-0,0-1` —
+     ev sahibi son 3 oyunda 1-ci hissə 0.5 alt (0:0), **və ya** qonaq son 3 oyunda, **və ya** ev sahibi son oyunda,
+     **və ya** qonaq son oyunda; `3-1` yazsanız "ev sahibi 3 **və** qonaq 1" eyni anda tələb olunur;
+   * **aralarındakı son 5 oyunun** ən azı 3-ü 1.5 üst olub (cəmi ≥ 2 qol);
+   * **son qarşılıqlı oyunun** 1-ci hissəsində qol olub (`HT_H2H_LAST_HT_OVER=false` ilə söndürülür).
+   1-ci hissə hesabları API-Football-un `score.halftime` sahəsindən gəlir; tapılmayan oyunlar şərti ödəmir.
+1. **BTTS nəticələri** (standart bağlı) — oyun siyahıya düşür, əgər:
    * **ev sahibi** son 2 oyunda qol vurmayıb və məğlub olub;
    * **qonaq** son 4 oyunda qol-qol oynamayıb **və** son 4 oyunun ən azı 2-sində məğlub olub;
    * **aralarındakı son 5 oyunun** ən azı 2-si qol-qol ilə bitib.
@@ -15,6 +22,27 @@ hər biri `.env` / `daily.yml`-də açılıb-bağlanır:
 2. **xG ekranı** (standart bağlı) — komanda **son 2 oyunda qol vurmayıb** və **son oyunda xG > 1.0**.
 3. **Seriya ekranı** (standart bağlı) — ardıcıl **"qol-qol yox"** seriyası **≥ 3** və komandanın **son 30 oyundakı
    maksimumuna bərabərdir** ("tavan"dadır).
+
+Nümunə (HT 0.5+):
+
+```
+⏱ HT 0.5+ nəticələri — 10.12 Cümə axşamı – 13.12 Bazar
+Meyar: forma (biri kifayətdir): ev sahibi son 3 oyunda 1-ci hissə 0.5 alt / qonaq son 3 oyunda ... · aralarındakı son 5 oyunun ən azı 3-ü 1.5 üst · son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst
+Yoxlanıldı: 1 240 oyun · forma şərtini keçən: 212 · uyğun: 18
+
+📅 Şənbə, 12.12.2026
+
+🏆 England · Premier League
+⚽ 18:00  Everton — Fulham
+   ✅ Forma: ev sahibi son 3 oyunda 1-ci hissə 0.5 alt
+   🏠 Everton:
+      • 05.12  Everton 0:2 Palace (HT 0:0)  HT✖
+      • 02.12  Brighton 1:1 Everton (HT 0:0)  HT✖
+      • 29.11  Everton 0:0 Burnley (HT 0:0)  HT✖
+   🔄 Qarşılıqlı son 5 oyun: 4 dəfə 1.5 üst, son oyunun 1-ci hissəsi 0.5 üst ✔
+      • 01.03.2026  Everton 2:1 Fulham (HT 1:0)  HT✔  1.5✔
+      ...
+```
 
 Nümunə (BTTS nəticələri):
 
@@ -153,7 +181,10 @@ cron / Windows Task Scheduler ilə planlaşdırın (bir dəfə işləyib çıxı
 | `PAST_DAYS` | `120` (yml) | son oyunları tapmaq üçün neçə günün nəticələri çəkilsin (gün = 1 sorğu, keşlənir); seriya ekranı üçün ~120, yalnız xG üçün 21 |
 | `MAX_REQUESTS_PER_RUN` | `3000` (yml) | bir işləmədə xG sorğu həddi (pulsuz planda 90) |
 | `TARGET_DAYS` | `week` | hansı günlər: `week` (bu həftənin bazar gününə qədər), `weekend` (bugün+sabah+bazar), `7` (gün sayı), `2026-12-13` (tarixə qədər) |
-| `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` | ekranları açıb-bağlamaq |
+| `SCREEN_HT` / `SCREEN_BTTS` / `SCREEN_XG` / `SCREEN_STREAK` | `true` / `false` / `false` / `false` | ekranları açıb-bağlamaq |
+| `HT_FORM_RULES` | `3-0,0-3,1-0,0-1` | HT forma qaydaları ("ev-qonaq": son N / son M oyunda 1-ci hissə 0.5 alt); biri kifayətdir |
+| `HT_H2H_LAST` / `HT_H2H_OVER15_MIN` | `5` / `3` | qarşılıqlı son N oyunun ən azı M-i 1.5 üst |
+| `HT_H2H_LAST_HT_OVER` | `true` | son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst olmalıdır |
 | `BTTS_HOME_SCORELESS` / `BTTS_HOME_NO_BTTS` / `BTTS_HOME_LOST` | `2` / `0` / `2` | ev sahibi: son N oyunda qolsuz / qol-qol yox / hamısında məğlub (0 = şərt yoxdur) |
 | `BTTS_HOME_LOST_OF` / `BTTS_HOME_LOST_MIN` | `0` / `0` | ev sahibi: son N oyunun ən azı K-sında məğlub |
 | `BTTS_HOME_MAX_ODDS` / `BTTS_HOME_MIN_XG` | `0` / `0` | ev sahibi: qələbə əmsalı < X / son oyunda xG > Y (0 = şərt yoxdur) |

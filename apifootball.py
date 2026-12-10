@@ -77,6 +77,7 @@ def normalize_fixture(f: dict) -> Optional[dict]:
     home = teams.get("home") or {}
     away = teams.get("away") or {}
     goals = f.get("goals") or {}
+    halftime = ((f.get("score") or {}).get("halftime")) or {}
     if fx.get("id") is None or home.get("id") is None or away.get("id") is None:
         return None
     return {
@@ -91,8 +92,8 @@ def normalize_fixture(f: dict) -> Optional[dict]:
         },
         "homeTeam": {"id": home["id"], "name": home.get("name") or "?"},
         "awayTeam": {"id": away["id"], "name": away.get("name") or "?"},
-        "homeScore": {"current": goals.get("home")},
-        "awayScore": {"current": goals.get("away")},
+        "homeScore": {"current": goals.get("home"), "period1": halftime.get("home")},
+        "awayScore": {"current": goals.get("away"), "period1": halftime.get("away")},
     }
 
 

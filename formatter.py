@@ -5,7 +5,7 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import AnalysisResult, BttsCheck, PastMatch, StreakCheck, TeamCheck, btts_no
+from analyzer import AnalysisResult, BttsCheck, HtCheck, PastMatch, StreakCheck, TeamCheck, btts_no, parse_ht_rules
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -221,9 +221,92 @@ def format_btts(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _ht_text(p: PastMatch) -> str:
+    """(HT 1-ci hissə hesabı)."""
+    if p.home_ht is None or p.away_ht is None:
+        return "(HT ?)"
+    return f"(HT {p.home_ht}:{p.away_ht})"
+
+
+def _ht_line(p: PastMatch, mark_ht: bool = True, mark_over15: bool = False, with_year: bool = False) -> str:
+    when = f"{p.start:%d.%m.%Y}" if with_year else f"{p.start:%d.%m}"
+    marks = ""
+    if mark_ht:
+        marks += "  " + ("?" if p.ht_total is None else ("HT✖" if p.ht_total == 0 else "HT✔"))
+    if mark_over15:
+        marks += "  " + ("?" if p.total_goals is None else ("1.5✔" if p.total_goals >= 2 else "1.5✖"))
+    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)} {_ht_text(p)}{marks}"
+
+
+def _rule_text(rule) -> str:
+    n, k = rule
+    parts = []
+    if n:
+        parts.append(f"ev sahibi son {n} oyunda 1-ci hissə 0.5 alt")
+    if k:
+        parts.append(f"qonaq son {k} oyunda 1-ci hissə 0.5 alt")
+    return " və ".join(parts)
+
+
+def _ht_block(m, c: HtCheck, s) -> list[str]:
+    n, k = c.rule or (0, 0)
+    lines = [f"   ✅ Forma: {_rule_text(c.rule)}" if c.rule else "   ✅ Forma"]
+    if n:
+        lines.append(f"   🏠 <b>{esc(m.home_name)}</b>:")
+        lines += [_ht_line(p) for p in c.home_matches[:n]]
+    if k:
+        lines.append(f"   🚌 <b>{esc(m.away_name)}</b>:")
+        lines += [_ht_line(p) for p in c.away_matches[:k]]
+    last = ""
+    if s.ht_h2h_last_ht_over and c.h2h:
+        last = f", son oyunun 1-ci hissəsi {'0.5 üst ✔' if c.last_h2h_ht_over else '0.5 alt ✖'}"
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_over15}</b> dəfə 1.5 üst{last}")
+    lines += [_ht_line(p, mark_ht=True, mark_over15=True, with_year=True) for p in c.h2h]
+    return lines
+
+
+def format_ht(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    rules = parse_ht_rules(s.ht_form_rules)
+    rules_txt = " / ".join(_rule_text(r) for r in rules)
+    last_txt = " · son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst" if s.ht_h2h_last_ht_over else ""
+    lines = [
+        f"⏱ <b>HT 0.5+ nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: forma (biri kifayətdir): {rules_txt} · aralarındakı son {s.ht_h2h_last} oyunun ən azı "
+        f"{s.ht_h2h_over15_min}-ü 1.5 üst{last_txt}",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.ht_candidates} · "
+        f"uyğun: <b>{len(res.ht_matches)}</b>",
+    ]
+    if res.ht_missing:
+        lines.append(f"ℹ️ {res.ht_missing} oyunda 1-ci hissə hesabı tam tapılmadı")
+    if res.ht_errors:
+        lines.append(f"⚠️ {res.ht_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.ht_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.ht_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _ht_block(m, m.ht, s)
+    return "\n".join(lines)
+
+
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_ht:
+        reports.append(format_ht(res, settings))
     if res.screen_btts:
         reports.append(format_btts(res, settings))
     if res.screen_xg:
@@ -232,7 +315,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports

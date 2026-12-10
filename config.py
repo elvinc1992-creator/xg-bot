@@ -52,9 +52,20 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", True))
+    screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", True))
+    screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "HT 0.5+" ekranı (1-ci hissədə qol) -------------------------------------------
+    # Forma qaydaları "ev-qonaq" cütləri kimi, vergüllə: "3-0" = ev sahibi son 3 oyunda 1-ci hissə 0.5 alt;
+    # "0-1" = qonaq son oyunda 1-ci hissə 0.5 alt; "3-1" = hər ikisi eyni anda. Qaydalardan BİRİ ödənsə kifayətdir.
+    ht_form_rules: list[str] = field(default_factory=lambda: _env_list("HT_FORM_RULES", "3-0,0-3,1-0,0-1"))
+    # Qarşılıqlı son N oyunun ən azı M-i 1.5 üst (cəmi ≥ 2 qol)
+    ht_h2h_last: int = field(default_factory=lambda: int(_env("HT_H2H_LAST", "5")))
+    ht_h2h_over15_min: int = field(default_factory=lambda: int(_env("HT_H2H_OVER15_MIN", "3")))
+    # Qarşılıqlı SON oyunun 1-ci hissəsi 0.5 üst olmalıdır
+    ht_h2h_last_ht_over: bool = field(default_factory=lambda: _env_bool("HT_H2H_LAST_HT_OVER", True))
 
     # --- "BTTS nəticələri" ekranı ----------------------------------------------------
     # Hər şərt üçün 0 = şərt tətbiq olunmur.

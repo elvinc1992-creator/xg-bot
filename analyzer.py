@@ -115,10 +115,24 @@ class PastMatch:
     has_xg: Optional[bool] = None
     xg_for: Optional[float] = None
     xg_against: Optional[float] = None
+    home_ht: Optional[int] = None     # 1-ci hissənin hesabı
+    away_ht: Optional[int] = None
 
     @property
     def goals_for(self) -> Optional[int]:
         return self.home_goals if self.is_home else self.away_goals
+
+    @property
+    def total_goals(self) -> Optional[int]:
+        if self.home_goals is None or self.away_goals is None:
+            return None
+        return self.home_goals + self.away_goals
+
+    @property
+    def ht_total(self) -> Optional[int]:
+        if self.home_ht is None or self.away_ht is None:
+            return None
+        return self.home_ht + self.away_ht
 
     @property
     def goals_against(self) -> Optional[int]:
@@ -184,6 +198,22 @@ class BttsCheck:
 
 
 @dataclass
+class HtCheck:
+    """'HT 0.5+' ekranı: 1-ci hissə forması və qarşılıqlı oyunlar."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    rule: Optional[tuple[int, int]] = None     # ödənən forma qaydası (ev N, qonaq M)
+    form_ok: bool = False
+    ht_missing: bool = False                   # 1-ci hissə hesabı tapılmayan oyun var
+    h2h_over15: int = 0
+    h2h_ok: bool = False
+    last_h2h_ht_over: Optional[bool] = None
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class UpcomingMatch:
     event_id: int
     start: datetime
@@ -196,6 +226,7 @@ class UpcomingMatch:
     flags: list[TeamCheck] = field(default_factory=list)
     streak_flags: list[StreakCheck] = field(default_factory=list)
     btts: Optional[BttsCheck] = None
+    ht: Optional[HtCheck] = None
 
 
 @dataclass
@@ -226,6 +257,12 @@ class AnalysisResult:
     btts_xg_missing: int = 0          # son oyunun xG-si tapılmayıb
     btts_errors: int = 0
     screen_btts: bool = False
+    # HT 0.5+ ekranı
+    ht_matches: list[UpcomingMatch] = field(default_factory=list)
+    ht_candidates: int = 0            # forma şərtini keçən (h2h yoxlanılan) oyunlar
+    ht_missing: int = 0               # 1-ci hissə hesabı tapılmayan oyunlar
+    ht_errors: int = 0
+    screen_ht: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -254,6 +291,29 @@ def _form_ok(past: list[PastMatch], scoreless_n: int, no_btts_n: int, lost_n: in
     if lost_of and lost_min and sum(1 for p in past[:lost_of] if p.lost is True) < lost_min:
         return False
     return True
+
+
+def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
+    """["3-0", "0-1"] -> [(3, 0), (0, 1)]; səhv yazılanlar atılır; boşdursa [(1, 0), (0, 1)]."""
+    out: list[tuple[int, int]] = []
+    for r in rules:
+        try:
+            a, b = (int(x) for x in str(r).strip().split("-", 1))
+        except ValueError:
+            log.warning("HT_FORM_RULES qaydası tanınmadı: %r", r)
+            continue
+        if a >= 0 and b >= 0 and (a or b):
+            out.append((a, b))
+    return out or [(1, 0), (0, 1)]
+
+
+def _ht_under_streak(past: list[PastMatch], n: int) -> bool:
+    """Son n oyunun hər birində 1-ci hissə 0.5 alt (0:0) olub? n = 0 -> şərt yoxdur."""
+    if n <= 0:
+        return True
+    if len(past) < n:
+        return False
+    return all(p.ht_total == 0 for p in past[:n])
 
 
 def streak_stats(matches: list[PastMatch]) -> tuple[int, int, int, int]:
@@ -294,6 +354,14 @@ def _is_friendly(ev: dict) -> bool:
     country, name, _ = _tournament_parts(ev)
     hay = f"{country} {name} {(ev.get('tournament') or {}).get('name', '')}".lower()
     return "friendl" in hay
+
+
+def _period1(score: Optional[dict]) -> Optional[int]:
+    g = (score or {}).get("period1")
+    try:
+        return None if g is None else int(g)
+    except (TypeError, ValueError):
+        return None
 
 
 def _goals(score: Optional[dict]) -> Optional[int]:
@@ -358,6 +426,8 @@ class Analyzer:
 
         if s.screen_btts:
             self._check_btts(upcoming, progress)
+        if s.screen_ht:
+            self._check_ht(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -384,7 +454,65 @@ class Analyzer:
             btts_xg_missing=sum(1 for m in upcoming if m.btts and m.btts.xg_missing),
             btts_errors=sum(1 for m in upcoming if m.btts and m.btts.error),
             screen_btts=s.screen_btts,
+            ht_matches=sorted((m for m in upcoming if m.ht and m.ht.flagged), key=sort_key),
+            ht_candidates=sum(1 for m in upcoming if m.ht and m.ht.form_ok),
+            ht_missing=sum(1 for m in upcoming if m.ht and m.ht.ht_missing),
+            ht_errors=sum(1 for m in upcoming if m.ht and m.ht.error),
+            screen_ht=s.screen_ht,
         )
+
+    # -- HT 0.5+ ekranı ---------------------------------------------------------------
+
+    def _check_ht(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_ht, upcoming, progress, "HT şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("HT yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.ht = HtCheck(error=str(result))
+            else:
+                m.ht = result
+
+    def check_ht(self, m: UpcomingMatch) -> HtCheck:
+        """
+        Forma: HT_FORM_RULES qaydalarından biri ödənir ("N-M": ev sahibi son N, qonaq son M oyunda 1-ci hissə 0.5 alt).
+        H2H:   aralarındakı son K oyunun ən azı L-i 1.5 üst; son qarşılıqlı oyunun 1-ci hissəsi 0.5 üst.
+        """
+        s = self.settings
+        rules = parse_ht_rules(s.ht_form_rules)
+        n_home = max([r[0] for r in rules] + [1])
+        n_away = max([r[1] for r in rules] + [1])
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = HtCheck(home_matches=home_past, away_matches=away_past)
+        check.ht_missing = any(p.ht_total is None for p in home_past + away_past)
+
+        for n, k in rules:
+            if _ht_under_streak(home_past, n) and _ht_under_streak(away_past, k):
+                check.rule = (n, k)
+                check.form_ok = True
+                break
+        if not check.form_ok:
+            return check
+
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.ht_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.ht_h2h_last]]
+        check.h2h_over15 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 2)
+        check.h2h_ok = check.h2h_over15 >= s.ht_h2h_over15_min
+        if s.ht_h2h_last_ht_over:
+            last_ht = check.h2h[0].ht_total if check.h2h else None
+            check.last_h2h_ht_over = None if last_ht is None else last_ht >= 1
+            if last_ht is None:
+                check.ht_missing = True
+            check.flagged = check.h2h_ok and check.last_h2h_ht_over is True
+        else:
+            check.flagged = check.h2h_ok
+        return check
 
     # -- BTTS nəticələri ekranı ---------------------------------------------------------
 
@@ -593,6 +721,8 @@ class Analyzer:
             tournament=name,
             is_home=home.get("id") == team_id,
             has_xg=ev.get("hasXg"),
+            home_ht=_period1(ev.get("homeScore")),
+            away_ht=_period1(ev.get("awayScore")),
         )
 
     def _check_teams(
