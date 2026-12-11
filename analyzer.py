@@ -285,6 +285,26 @@ class O35Check:
 
 
 @dataclass
+class HbCheck:
+    """'HT BTTS' ekranı: qolsuz/məğlub forma, 1-ci hissə qol/qol nümunəsi, qarşılıqlı oyunlarda qol."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_ok: bool = False                 # qolsuz + məğlub
+    away_ok: bool = False
+    home_ht_btts: int = 0                 # son K oyunda 1-ci hissə qol/qol sayı
+    away_ht_btts: int = 0
+    home_ht_ok: bool = False              # son N oyunda 1-ci hissə qol/qol yox + son K-da ≥ M qol/qol
+    away_ht_ok: bool = False
+    ht_missing: bool = False
+    h2h_over35: int = 0
+    h2h_over25: int = 0
+    h2h_ok: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class PrCheck:
     """'Penalty & Red' ekranı: qırmızı vərəqə forması + qarşılıqlı oyunlarda qırmızı/penalti/qol."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -338,6 +358,7 @@ class UpcomingMatch:
     o35: Optional[O35Check] = None
     yc: Optional[YcCheck] = None
     pr: Optional[PrCheck] = None
+    hb: Optional[HbCheck] = None
 
 
 @dataclass
@@ -397,6 +418,12 @@ class AnalysisResult:
     pr_events_missing: int = 0        # qırmızı/penalti məlumatı tapılmayan oyunlar
     pr_errors: int = 0
     screen_pr: bool = False
+    # HT BTTS ekranı
+    hb_matches: list[UpcomingMatch] = field(default_factory=list)
+    hb_candidates: int = 0            # forma + 1-ci hissə şərtlərini keçən oyunlar
+    hb_ht_missing: int = 0            # 1-ci hissə hesabı tapılmayan oyunlar
+    hb_errors: int = 0
+    screen_hb: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -538,6 +565,29 @@ def _under15_streak(past: list[PastMatch], n: int) -> bool:
     return all(p.total_goals is not None and p.total_goals <= 1 for p in past[:n])
 
 
+def ht_btts(p: PastMatch) -> Optional[bool]:
+    """1-ci hissədə hər iki komanda qol vurub? Hesab bilinmirsə None."""
+    if p.home_ht is None or p.away_ht is None:
+        return None
+    return p.home_ht > 0 and p.away_ht > 0
+
+
+def ht_btts_pattern(past: list[PastMatch], no_n: int, of: int, min_count: int) -> tuple[bool, int]:
+    """
+    (ödənir?, son `of` oyunda 1-ci hissə qol/qol sayı). Son no_n oyunda 1-ci hissə qol/qol olmayıb VƏ son `of`
+    oyunun ən azı min_count-unda olub. Hesab bilinməyən oyun şərti pozur (no_n hissəsində) / sayılmır (of hissəsində).
+    """
+    need = max(no_n, of if min_count > 0 else 0)
+    count = sum(1 for p in past[:of] if ht_btts(p) is True)
+    if len(past) < need:
+        return False, count
+    if no_n and not all(ht_btts(p) is False for p in past[:no_n]):
+        return False, count
+    if min_count > 0 and count < min_count:
+        return False, count
+    return True, count
+
+
 def _ht_under_streak(past: list[PastMatch], n: int) -> bool:
     """Son n oyunun hər birində 1-ci hissə 0.5 alt (0:0) olub? n = 0 -> şərt yoxdur."""
     if n <= 0:
@@ -667,6 +717,8 @@ class Analyzer:
             self._check_yc(upcoming, progress)
         if s.screen_pr:
             self._check_pr(upcoming, progress)
+        if s.screen_hb:
+            self._check_hb(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -717,6 +769,12 @@ class Analyzer:
             pr_events_missing=sum(1 for m in upcoming if m.pr and (m.pr.events_missing or m.pr.h2h_missing)),
             pr_errors=sum(1 for m in upcoming if m.pr and m.pr.error),
             screen_pr=s.screen_pr,
+            hb_matches=sorted((m for m in upcoming if m.hb and m.hb.flagged), key=sort_key),
+            hb_candidates=sum(1 for m in upcoming if m.hb and m.hb.home_ok and m.hb.away_ok
+                              and m.hb.home_ht_ok and m.hb.away_ht_ok),
+            hb_ht_missing=sum(1 for m in upcoming if m.hb and m.hb.ht_missing),
+            hb_errors=sum(1 for m in upcoming if m.hb and m.hb.error),
+            screen_hb=s.screen_hb,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -791,6 +849,53 @@ class Analyzer:
             if isinstance(result, Exception):
                 log.warning("Sarı vərəqə yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
                 m.yc.error = str(result)
+
+    # -- HT BTTS ekranı -----------------------------------------------------------------
+
+    def _check_hb(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_hb, upcoming, progress, "HT BTTS şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("HT BTTS yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.hb = HbCheck(error=str(result))
+            else:
+                m.hb = result
+
+    def check_hb(self, m: UpcomingMatch) -> HbCheck:
+        """
+        Ev sahibi: son N oyun qolsuz, son L oyun məğlub. Qonaq: son N oyun qolsuz, son L oyun məğlub.
+        Hər ikisi: son A oyunda 1-ci hissə qol/qol yox; son B oyunun ən azı C-sində 1-ci hissə qol/qol.
+        H2H: son K oyunun ən azı X-i 3.5 üst və ən azı Y-i 2.5 üst. Sorğu yalnız h2h üçün gedir (namizədlərə).
+        """
+        s = self.settings
+        n_ht = max(s.hb_ht_no_btts_n, s.hb_ht_btts_of if s.hb_ht_btts_min > 0 else 0)
+        n_home = max(s.hb_home_scoreless, s.hb_home_lost, n_ht, 1)
+        n_away = max(s.hb_away_scoreless, s.hb_away_lost, n_ht, 1)
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = HbCheck(home_matches=home_past, away_matches=away_past)
+
+        check.home_ok = _form_ok(home_past, s.hb_home_scoreless, 0, s.hb_home_lost)
+        check.away_ok = _form_ok(away_past, s.hb_away_scoreless, 0, s.hb_away_lost)
+        check.home_ht_ok, check.home_ht_btts = ht_btts_pattern(home_past, s.hb_ht_no_btts_n, s.hb_ht_btts_of, s.hb_ht_btts_min)
+        check.away_ht_ok, check.away_ht_btts = ht_btts_pattern(away_past, s.hb_ht_no_btts_n, s.hb_ht_btts_of, s.hb_ht_btts_min)
+        check.ht_missing = any(ht_btts(p) is None for p in home_past[:n_ht] + away_past[:n_ht])
+        if not (check.home_ok and check.away_ok and check.home_ht_ok and check.away_ht_ok):
+            return check
+
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.hb_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.hb_h2h_last]]
+        check.h2h_over35 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 4)
+        check.h2h_over25 = sum(1 for p in check.h2h if p.total_goals is not None and p.total_goals >= 3)
+        check.h2h_ok = check.h2h_over35 >= s.hb_h2h_over35_min and check.h2h_over25 >= s.hb_h2h_over25_min
+        check.flagged = check.h2h_ok
+        return check
 
     # -- Penalty & Red ekranı -----------------------------------------------------------
 

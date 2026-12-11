@@ -5,8 +5,8 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import (AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck, StreakCheck, TeamCheck,
-                      YcCheck, btts_no, disc_count, parse_ht_rules, yellow_count)
+from analyzer import (AnalysisResult, BttsCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck, StreakCheck,
+                      TeamCheck, YcCheck, btts_no, disc_count, ht_btts, parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -513,6 +513,82 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _hb_line(p: PastMatch, pos: int, scoreless_n: int, lost_n: int, n_ht: int) -> str:
+    marks = []
+    if pos <= scoreless_n:
+        marks.append("?" if p.goals_for is None else ("qolsuz ✔" if p.goals_for == 0 else "qolsuz ✖"))
+    if pos <= lost_n:
+        marks.append("?" if p.lost is None else ("məğlub ✔" if p.lost else "məğlub ✖"))
+    if pos <= n_ht:
+        hb = ht_btts(p)
+        marks.append("1-ci h. q/q ?" if hb is None else ("1-ci h. q/q ✔" if hb else "1-ci h. q/q —"))
+    return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)} {_ht_text(p)}  {' · '.join(marks)}".rstrip()
+
+
+def _hb_team_text(scoreless_n: int, lost_n: int, s) -> str:
+    parts = []
+    if scoreless_n:
+        parts.append(f"son {scoreless_n} oyunda qolsuz")
+    if lost_n:
+        parts.append(f"son {lost_n} oyunda məğlub")
+    if s.hb_ht_no_btts_n:
+        parts.append(f"son {s.hb_ht_no_btts_n} oyunda 1-ci hissə qol/qol yox")
+    if s.hb_ht_btts_min > 0:
+        parts.append(f"son {s.hb_ht_btts_of} oyunun ən azı {s.hb_ht_btts_min}-sində 1-ci hissə qol/qol")
+    return ", ".join(parts)
+
+
+def _hb_block(m, c: HbCheck, s) -> list[str]:
+    n_ht = max(s.hb_ht_no_btts_n, s.hb_ht_btts_of if s.hb_ht_btts_min > 0 else 0)
+    n_home = max(s.hb_home_scoreless, s.hb_home_lost, n_ht, 1)
+    n_away = max(s.hb_away_scoreless, s.hb_away_lost, n_ht, 1)
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: {_hb_team_text(s.hb_home_scoreless, s.hb_home_lost, s)} "
+             f"(1-ci hissə qol/qol: <b>{c.home_ht_btts}</b> / {min(len(c.home_matches), s.hb_ht_btts_of)})"]
+    lines += [_hb_line(p, i + 1, s.hb_home_scoreless, s.hb_home_lost, n_ht) for i, p in enumerate(c.home_matches[:n_home])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: {_hb_team_text(s.hb_away_scoreless, s.hb_away_lost, s)} "
+                 f"(1-ci hissə qol/qol: <b>{c.away_ht_btts}</b> / {min(len(c.away_matches), s.hb_ht_btts_of)})")
+    lines += [_hb_line(p, i + 1, s.hb_away_scoreless, s.hb_away_lost, n_ht) for i, p in enumerate(c.away_matches[:n_away])]
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_over35}</b> dəfə 3.5 üst, <b>{c.h2h_over25}</b> dəfə 2.5 üst")
+    lines += [_o25_line(p, with_year=True) for p in c.h2h]
+    return lines
+
+
+def format_hb(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    lines = [
+        f"⏱ <b>HT BTTS nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi {_hb_team_text(s.hb_home_scoreless, s.hb_home_lost, s)} · "
+        f"qonaq {_hb_team_text(s.hb_away_scoreless, s.hb_away_lost, s)} · "
+        f"aralarındakı son {s.hb_h2h_last} oyunun ən azı {s.hb_h2h_over35_min}-i 3.5 üst və ən azı "
+        f"{s.hb_h2h_over25_min}-i 2.5 üst",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.hb_candidates} · "
+        f"uyğun: <b>{len(res.hb_matches)}</b>",
+    ]
+    if res.hb_ht_missing:
+        lines.append(f"ℹ️ {res.hb_ht_missing} oyunda 1-ci hissə hesabı tam tapılmadı")
+    if res.hb_errors:
+        lines.append(f"⚠️ {res.hb_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.hb_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.hb_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _hb_block(m, m.hb, s)
+    return "\n".join(lines)
+
+
 def _disc_txt(p: PastMatch, kind: str, s) -> str:
     """"🟥 1 (1+0)" / "⚽P 2 (1+1)" — cəmi və (ev + qonaq); "own" rejimində yalnız komandanın özü."""
     v = disc_count(p, kind, s.pr_count)
@@ -607,6 +683,8 @@ def format_pr(res: AnalysisResult, settings=None) -> str:
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_hb:
+        reports.append(format_hb(res, settings))
     if res.screen_pr:
         reports.append(format_pr(res, settings))
     if res.screen_yc:
@@ -625,8 +703,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya "
-            "SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, "
+            "SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports

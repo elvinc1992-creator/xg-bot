@@ -52,7 +52,8 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", True))
+    screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", True))
+    screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", False))
     screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", False))
     screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", False))
     screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", False))
@@ -60,6 +61,22 @@ class Settings:
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "HT BTTS" ekranı -------------------------------------------------------------------
+    # Ev sahibi: son HOME_SCORELESS oyunda qol vurmayıb, son HOME_LOST oyunda məğlub. Qonaq: son AWAY_SCORELESS oyunda
+    # qol vurmayıb, son AWAY_LOST oyunda məğlub. Hər iki komanda: son HT_NO_BTTS_N oyunda 1-ci hissə qol/qol olmayıb;
+    # son HT_BTTS_OF oyunun ən azı HT_BTTS_MIN-ində 1-ci hissə qol/qol olub. H2H: son H2H_LAST oyunun ən azı
+    # H2H_OVER35_MIN-i 3.5 üst və ən azı H2H_OVER25_MIN-i 2.5 üst (3.5 üst oyun 2.5 üst kimi də sayılır).
+    hb_home_scoreless: int = field(default_factory=lambda: int(_env("HB_HOME_SCORELESS", "2")))
+    hb_home_lost: int = field(default_factory=lambda: int(_env("HB_HOME_LOST", "1")))
+    hb_away_scoreless: int = field(default_factory=lambda: int(_env("HB_AWAY_SCORELESS", "1")))
+    hb_away_lost: int = field(default_factory=lambda: int(_env("HB_AWAY_LOST", "1")))
+    hb_ht_no_btts_n: int = field(default_factory=lambda: int(_env("HB_HT_NO_BTTS_N", "3")))
+    hb_ht_btts_of: int = field(default_factory=lambda: int(_env("HB_HT_BTTS_OF", "10")))
+    hb_ht_btts_min: int = field(default_factory=lambda: int(_env("HB_HT_BTTS_MIN", "2")))
+    hb_h2h_last: int = field(default_factory=lambda: int(_env("HB_H2H_LAST", "6")))
+    hb_h2h_over35_min: int = field(default_factory=lambda: int(_env("HB_H2H_OVER35_MIN", "1")))
+    hb_h2h_over25_min: int = field(default_factory=lambda: int(_env("HB_H2H_OVER25_MIN", "1")))
 
     # --- "Penalty & Red" ekranı -------------------------------------------------------------
     # Hər iki komanda: son NO_RED_N oyunda qırmızı vərəqə olmasın; ondan əvvəlki RED_NEXT_N oyunun ən azı
