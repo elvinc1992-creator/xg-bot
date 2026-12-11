@@ -123,6 +123,8 @@ class PastMatch:
     red_against: Optional[int] = None
     pen_for: Optional[int] = None     # penalti — vurulan + vurulmayan (komandanın lehinə / rəqibin lehinə)
     pen_against: Optional[int] = None
+    var_for: Optional[int] = None     # VAR baxışı (komandaya aid / rəqibə aid)
+    var_against: Optional[int] = None
 
     @property
     def yellow_total(self) -> Optional[int]:
@@ -150,6 +152,12 @@ class PastMatch:
         if self.pen_for is None or self.pen_against is None:
             return None
         return self.pen_for + self.pen_against
+
+    @property
+    def var_total(self) -> Optional[int]:
+        if self.var_for is None or self.var_against is None:
+            return None
+        return self.var_for + self.var_against
 
     def home_away(self, kind: str) -> tuple[Optional[int], Optional[int]]:
         """kind: "red" | "pen" | "yellow" — (ev sahibi, qonaq) sırası ilə."""
@@ -286,6 +294,24 @@ class O35Check:
 
 
 @dataclass
+class VarCheck:
+    """'VAR' ekranı: məğlub forma + son oyunlarda VAR yoxluğu + qarşılıqlı oyunlarda VAR."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_ok: bool = False                 # məğlub şərti
+    away_ok: bool = False
+    home_var_ok: bool = False             # son N oyunda VAR baxışı olmayıb
+    away_var_ok: bool = False
+    var_missing: bool = False             # komandaların oyunlarında hadisə məlumatı yoxdur
+    h2h_var: int = 0                      # VAR baxışı olan h2h oyun sayı
+    h2h_ok: bool = False
+    h2h_missing: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class HbCheck:
     """'HT BTTS' ekranı: qolsuz/məğlub forma, 1-ci hissə qol/qol nümunəsi, qarşılıqlı oyunlarda qol."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -360,6 +386,7 @@ class UpcomingMatch:
     yc: Optional[YcCheck] = None
     pr: Optional[PrCheck] = None
     hb: Optional[HbCheck] = None
+    var: Optional[VarCheck] = None
 
 
 @dataclass
@@ -425,6 +452,12 @@ class AnalysisResult:
     hb_ht_missing: int = 0            # 1-ci hissə hesabı tapılmayan oyunlar
     hb_errors: int = 0
     screen_hb: bool = False
+    # VAR ekranı
+    var_matches: list[UpcomingMatch] = field(default_factory=list)
+    var_candidates: int = 0           # məğlub şərtini keçən oyunlar
+    var_missing: int = 0              # VAR məlumatı tapılmayan oyunlar
+    var_errors: int = 0
+    screen_var: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -730,6 +763,8 @@ class Analyzer:
             self._check_pr(upcoming, progress)
         if s.screen_hb:
             self._check_hb(upcoming, progress)
+        if s.screen_var:
+            self._check_var(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -786,6 +821,11 @@ class Analyzer:
             hb_ht_missing=sum(1 for m in upcoming if m.hb and m.hb.ht_missing),
             hb_errors=sum(1 for m in upcoming if m.hb and m.hb.error),
             screen_hb=s.screen_hb,
+            var_matches=sorted((m for m in upcoming if m.var and m.var.flagged), key=sort_key),
+            var_candidates=sum(1 for m in upcoming if m.var and m.var.home_ok and m.var.away_ok),
+            var_missing=sum(1 for m in upcoming if m.var and (m.var.var_missing or m.var.h2h_missing)),
+            var_errors=sum(1 for m in upcoming if m.var and m.var.error),
+            screen_var=s.screen_var,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -1010,14 +1050,96 @@ class Analyzer:
                 log.warning("Toplu hadisələr çəkilmədi: %s", exc)
 
     def _fill_discipline(self, p: PastMatch) -> None:
-        if p.red_for is not None and p.pen_for is not None:
+        if p.red_for is not None and p.pen_for is not None and p.var_for is not None:
             return
         disc = self.client.event_discipline(p.event_id) or {}
-        red, pen = disc.get("red"), disc.get("pen")
+        red, pen, var = disc.get("red"), disc.get("pen"), disc.get("var")
         if red is not None:
             p.red_for, p.red_against = (red[0], red[1]) if p.is_home else (red[1], red[0])
         if pen is not None:
             p.pen_for, p.pen_against = (pen[0], pen[1]) if p.is_home else (pen[1], pen[0])
+        if var is not None:
+            p.var_for, p.var_against = (var[0], var[1]) if p.is_home else (var[1], var[0])
+
+    # -- VAR ekranı ---------------------------------------------------------------------
+
+    def _check_var(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        s = self.settings
+        n_home = max(s.var_home_lost, s.var_no_var_n, 1)
+        n_away = max(s.var_away_lost, s.var_no_var_n, 1)
+
+        # 1) məğlub şərti (yerli, hovuzdan)
+        def form_job(m: UpcomingMatch) -> VarCheck:
+            home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+            away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+            if s.ignore_friendlies:
+                home_events = [ev for ev in home_events if not _is_friendly(ev)]
+                away_events = [ev for ev in away_events if not _is_friendly(ev)]
+            c = VarCheck(home_matches=[self._to_past(ev, m.home_id) for ev in home_events[:n_home]],
+                         away_matches=[self._to_past(ev, m.away_id) for ev in away_events[:n_away]])
+            c.home_ok = len(c.home_matches) >= n_home and _form_ok(c.home_matches, 0, 0, s.var_home_lost)
+            c.away_ok = len(c.away_matches) >= n_away and _form_ok(c.away_matches, 0, 0, s.var_away_lost)
+            return c
+
+        for m, result in self._parallel(form_job, upcoming, progress, "Məğlubiyyət forması yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("VAR ekranı yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.var = VarCheck(error=str(result))
+            else:
+                m.var = result
+
+        # 2) namizədlərin son oyunlarının hadisələri (20 oyun = 1 sorğu)
+        candidates = [m for m in upcoming if m.var and not m.var.error and m.var.home_ok and m.var.away_ok]
+        self._prefetch_events([p.event_id for m in candidates
+                               for p in m.var.home_matches[:s.var_no_var_n] + m.var.away_matches[:s.var_no_var_n]])
+
+        def var_job(m: UpcomingMatch) -> VarCheck:
+            c = m.var
+            recent_home, recent_away = c.home_matches[:s.var_no_var_n], c.away_matches[:s.var_no_var_n]
+            for p in recent_home + recent_away:
+                self._fill_discipline(p)
+            c.var_missing = any(p.var_total is None for p in recent_home + recent_away)
+            c.home_var_ok = bool(recent_home) and all(p.var_total == 0 for p in recent_home)
+            c.away_var_ok = bool(recent_away) and all(p.var_total == 0 for p in recent_away)
+            if s.var_no_var_n <= 0:
+                c.home_var_ok = c.away_var_ok = True
+            return c
+
+        for m, result in self._parallel(var_job, candidates, progress, "VAR baxışları yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("VAR yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.var.error = str(result)
+
+        # 3) qarşılıqlı oyunlar (namizəd başına 1 sorğu) + hadisələri
+        candidates = [m for m in candidates if not m.var.error and m.var.home_var_ok and m.var.away_var_ok]
+
+        def h2h_job(m: UpcomingMatch) -> VarCheck:
+            c = m.var
+            h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.var_h2h_last, event_id=m.event_id)
+            c.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.var_h2h_last]]
+            return c
+
+        for m, result in self._parallel(h2h_job, candidates, progress, "Qarşılıqlı oyunlar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("H2H alınmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.var.error = str(result)
+
+        candidates = [m for m in candidates if not m.var.error]
+        self._prefetch_events([p.event_id for m in candidates for p in m.var.h2h])
+        for m in candidates:
+            c = m.var
+            try:
+                for p in c.h2h:
+                    self._fill_discipline(p)
+                c.h2h_missing = any(p.var_total is None for p in c.h2h)
+                c.h2h_var = sum(1 for p in c.h2h if p.var_total)
+                c.h2h_ok = bool(c.h2h) and c.h2h_var >= s.var_h2h_min
+                c.flagged = c.home_ok and c.away_ok and c.home_var_ok and c.away_var_ok and c.h2h_ok
+            except Exception as exc:
+                log.warning("H2H VAR yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, exc)
+                c.error = str(exc)
 
     def _fill_cards(self, p: PastMatch) -> None:
         if p.yellow_for is not None:

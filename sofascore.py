@@ -333,8 +333,8 @@ class SofaScoreClient:
         """{"red": (ev, qonaq) | None, "pen": (ev, qonaq) | None} — qırmızı vərəqə və penalti (vurulan + vurulmayan)."""
         incidents = self.event_incidents(event_id)
         if not incidents:
-            return {"red": None, "pen": None}
-        red, pen = [0, 0], [0, 0]
+            return {"red": None, "pen": None, "var": None}
+        red, pen, var = [0, 0], [0, 0], [0, 0]
         for inc in incidents:
             if not isinstance(inc, dict):
                 continue
@@ -347,7 +347,9 @@ class SofaScoreClient:
                 pen[idx] += 1
             elif itype == "ingamepenalty":                      # vurulmayan penalti
                 pen[idx] += 1
-        return {"red": (red[0], red[1]), "pen": (pen[0], pen[1])}
+            elif itype == "vardecision":                        # VAR baxışı
+                var[idx] += 1
+        return {"red": (red[0], red[1]), "pen": (pen[0], pen[1]), "var": (var[0], var[1])}
 
     def standings_points(self, league_id, season, home_id: int, away_id: int, event: Optional[dict] = None) -> Optional[dict]:
         """Eyni cədvəldəki xal: {"home": (xal, yer), "away": (xal, yer), "group": ad}; yoxdursa None."""

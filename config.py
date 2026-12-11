@@ -52,7 +52,8 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", True))
+    screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", True))
+    screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", False))
     screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", False))
     screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", False))
     screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", False))
@@ -61,6 +62,15 @@ class Settings:
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "VAR" ekranı -----------------------------------------------------------------------
+    # Ev sahibi son HOME_LOST oyunda məğlub; qonaq son AWAY_LOST oyunda məğlub; hər iki komandanın son NO_VAR_N
+    # oyununun heç birində VAR baxışı olmayıb; aralarındakı son H2H_LAST oyunun ən azı H2H_MIN-ində VAR baxışı olub.
+    var_home_lost: int = field(default_factory=lambda: int(_env("VAR_HOME_LOST", "2")))
+    var_away_lost: int = field(default_factory=lambda: int(_env("VAR_AWAY_LOST", "1")))
+    var_no_var_n: int = field(default_factory=lambda: int(_env("VAR_NO_VAR_N", "2")))
+    var_h2h_last: int = field(default_factory=lambda: int(_env("VAR_H2H_LAST", "5")))
+    var_h2h_min: int = field(default_factory=lambda: int(_env("VAR_H2H_MIN", "1")))
 
     # --- "HT BTTS" ekranı -------------------------------------------------------------------
     # Ev sahibi: son HOME_SCORELESS oyunda qol vurmayıb, son HOME_LOST oyunda məğlub. Qonaq: son AWAY_SCORELESS oyunda
@@ -116,7 +126,7 @@ class Settings:
     o35_home_over25_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_OF", "0")))
     o35_home_over25_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_MIN", "0")))
     o35_home_over35_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER35_OF", "10")))
-    o35_home_over35_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER35_MIN", "4")))
+    o35_home_over35_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER35_MIN", "3")))
     # Qonaq: son LOST oyunda məğlub; son oyunda vurduğu qol ≤ MAX_GOALS; son UNDER25 oyun 2.5 alt; son UNDER35 oyun
     # 3.5 alt; son OVER35_OF oyunun ən azı OVER35_MIN-i 3.5 üst
     o35_away_lost: int = field(default_factory=lambda: int(_env("O35_AWAY_LOST", "1")))

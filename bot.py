@@ -127,6 +127,11 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
+    if s.screen_var:
+        screens.append(
+            f"• <b>VAR</b>: ev sahibi son {s.var_home_lost} oyunda məğlub, qonaq son {s.var_away_lost} oyunda məğlub; hər ikisinin "
+            f"son {s.var_no_var_n} oyununda VAR baxışı yox; aralarındakı son {s.var_h2h_last} oyunun ən azı "
+            f"{poss(s.var_h2h_min)}ndə VAR baxışı")
     if s.screen_hb:
         screens.append(
             f"• <b>HT BTTS</b>: ev sahibi son {s.hb_home_scoreless} oyunda qolsuz, son {s.hb_home_lost} oyunda məğlub; "
@@ -339,7 +344,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: HB {'açıq' if s.screen_hb else 'bağlı'}, PR {'açıq' if s.screen_pr else 'bağlı'}, "
+        f"Ekranlar: VAR {'açıq' if s.screen_var else 'bağlı'}, HB {'açıq' if s.screen_hb else 'bağlı'}, "
+        f"PR {'açıq' if s.screen_pr else 'bağlı'}, "
         f"YC {'açıq' if s.screen_yc else 'bağlı'}, "
         f"Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, "
         f"Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, "

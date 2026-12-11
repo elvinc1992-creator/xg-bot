@@ -125,7 +125,7 @@ def _stat_value(entry: dict, names: tuple[str, ...]) -> Optional[float]:
     return None
 
 
-EMPTY_STATS: dict = {"xg": None, "yellow": None, "red": None, "pen": None}
+EMPTY_STATS: dict = {"xg": None, "yellow": None, "red": None, "pen": None, "var": None}
 
 
 def _stats_from_entries(entries: Any, home_id: int) -> dict:
@@ -156,8 +156,8 @@ def _discipline_from_events(events: Any, home_id: int) -> dict:
     Hadisə siyahısı yoxdursa və ya boşdursa (liqada hadisə təminatı yoxdur) -> None.
     """
     if not isinstance(events, list) or not events:
-        return {"red": None, "pen": None}
-    red, pen = [0, 0], [0, 0]
+        return {"red": None, "pen": None, "var": None}
+    red, pen, var = [0, 0], [0, 0], [0, 0]
     for ev in events:
         if not isinstance(ev, dict):
             continue
@@ -172,7 +172,9 @@ def _discipline_from_events(events: Any, home_id: int) -> dict:
             shootout = "shootout" in comments or (isinstance(elapsed, (int, float)) and elapsed > 120)
             if not shootout:
                 pen[idx] += 1
-    return {"red": red, "pen": pen}
+        elif etype == "var":                                   # VAR baxışı (qol/penalti/kart qərarı)
+            var[idx] += 1
+    return {"red": red, "pen": pen, "var": var}
 
 
 def _merge_stats(stats: dict, disc: dict, events_fetched: bool) -> dict:
@@ -183,6 +185,7 @@ def _merge_stats(stats: dict, disc: dict, events_fetched: bool) -> dict:
     out = dict(EMPTY_STATS)
     out.update(stats)
     out["pen"] = disc.get("pen")
+    out["var"] = disc.get("var")
     ev_red, st_red = disc.get("red"), stats.get("red")
     if ev_red is not None and st_red is not None:
         out["red"] = [max(ev_red[0], st_red[0]), max(ev_red[1], st_red[1])]
@@ -194,7 +197,7 @@ def _merge_stats(stats: dict, disc: dict, events_fetched: bool) -> dict:
 
 def _stats_complete(hit: Any, need_events: bool = False) -> bool:
     """Keşdəki statistika yazısı yeni formatdadır (qırmızı/penalti sahələri var; lazımsa hadisələr də soruşulub)?"""
-    if not (isinstance(hit, dict) and "pen" in hit and "red" in hit):
+    if not (isinstance(hit, dict) and "pen" in hit and "red" in hit and "var" in hit):
         return False
     return bool(hit.get("events")) or not need_events
 
@@ -587,7 +590,7 @@ class ApiFootballClient:
             self._learn_league(league_id, ev, stats.get("xg"))
         else:
             stats = {k: base.get(k) for k in ("xg", "yellow", "red")}     # statistika artıq keşdədir
-        disc, fetched = {"red": None, "pen": None}, False
+        disc, fetched = {"red": None, "pen": None, "var": None}, False
         if with_events and home_id is not None and self._budget_left():
             disc = _discipline_from_events(self._request("/fixtures/events", {"fixture": event_id}), home_id)
             fetched = True
@@ -605,11 +608,12 @@ class ApiFootballClient:
         return None if yc is None else (int(yc[0]), int(yc[1]))
 
     def event_discipline(self, event_id: int) -> dict:
-        """{"red": (ev, qonaq) | None, "pen": (ev, qonaq) | None} — qırmızı vərəqə və penalti sayı."""
+        """{"red": (ev, qonaq) | None, "pen": ... , "var": ...} — qırmızı vərəqə, penalti və VAR baxışı sayı."""
         st = self.event_stats(event_id, with_events=True)
-        red, pen = st.get("red"), st.get("pen")
+        red, pen, var = st.get("red"), st.get("pen"), st.get("var")
         return {"red": None if red is None else (int(red[0]), int(red[1])),
-                "pen": None if pen is None else (int(pen[0]), int(pen[1]))}
+                "pen": None if pen is None else (int(pen[0]), int(pen[1])),
+                "var": None if var is None else (int(var[0]), int(var[1]))}
 
     # ---- turnir cədvəli ----------------------------------------------------------------
 
