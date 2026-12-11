@@ -31,17 +31,28 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_YC: "true"            # Yellow Card nəticələri (aşağıdakı YC_* şərtləri)
+      SCREEN_PR: "true"            # Penalty & Red nəticələri (aşağıdakı PR_* şərtləri)
+      SCREEN_YC: "false"           # Yellow Card nəticələri (aşağıdakı YC_* şərtləri)
       SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
       SCREEN_O25: "false"          # Over 2.5 nəticələri (aşağıdakı O25_* şərtləri)
       SCREEN_HT: "false"           # HT 0.5+ nəticələri (aşağıdakı HT_* şərtləri)
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # Penalty & Red şərtləri
+      PR_COUNT: "total"            # qırmızı/penalti sayı: "total" = oyundakı hər iki komanda, "own" = yalnız komandanın özü
+      PR_NO_RED_N: "4"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
+      PR_RED_NEXT_N: "4"           # ondan əvvəlki 4 oyunun (5–8) ...
+      PR_RED_NEXT_MIN: "1"         # ... ən azı 1-ində qırmızı olsun ("0" = bu şərt yoxlanılmır)
+      PR_H2H_LAST: "5"             # aralarındakı son 5 oyun:
+      PR_H2H_LAST_CLEAN: "true"    #   sonuncuda nə qırmızı, nə penalti
+      PR_H2H_RED_PEN_MIN: "1"      #   ən azı 1 oyunda həm qırmızı, həm penalti ...
+      PR_H2H_RED_PEN_SAME: "true"  #   ... eyni oyunda ("false" = qırmızı bir oyunda, penalti başqasında ola bilər)
+      PR_H2H_OVER35_MIN: "1"       #   ən azı 1 oyun 3.5 üst
       # Yellow Card şərtləri (hər iki komanda üçün eyni)
       YC_COUNT: "total"            # sarı vərəqə sayı: "total" = oyundakı cəmi (hər iki komanda), "own" = yalnız komandanın özü
       YC_UNDER_N: "2"              # son 2 oyunda sarı vərəqə ...
-      YC_UNDER_MAX: "3"            # ... ≤ 2 ("2.5 alt")
+      YC_UNDER_MAX: "2"            # ... ≤ 2 ("2.5 alt")
       YC_OVER_POSITIONS: "3,4"     # sondan 3-cü və ya 4-cü oyunda ...
       YC_OVER_MIN: "4"             # ... ≥ 4 sarı ("3.5 üst")
       YC_POINTS_DIFF_MAX: "6"      # cədvəldə xal fərqi < 6 (hansının öndə olması fərq etmir)
