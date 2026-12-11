@@ -31,17 +31,17 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_HB: "true"            # HT BTTS nəticələri (aşağıdakı HB_* şərtləri)
+      SCREEN_O35: "true"           # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
+      SCREEN_HB: "false"           # HT BTTS nəticələri (aşağıdakı HB_* şərtləri)
       SCREEN_PR: "false"           # Penalty & Red nəticələri (aşağıdakı PR_* şərtləri)
       SCREEN_YC: "false"           # Yellow Card nəticələri (aşağıdakı YC_* şərtləri)
-      SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
       SCREEN_O25: "false"          # Over 2.5 nəticələri (aşağıdakı O25_* şərtləri)
       SCREEN_HT: "false"           # HT 0.5+ nəticələri (aşağıdakı HT_* şərtləri)
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # HT BTTS şərtləri
-      HB_HOME_SCORELESS: "1"       # ev sahibi son 2 oyunda qol vurmayıb
+      HB_HOME_SCORELESS: "1"       # ev sahibi son 1 oyunda qol vurmayıb
       HB_HOME_LOST: "1"            # ev sahibi son 1 oyunda məğlub
       HB_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
       HB_AWAY_LOST: "1"            # qonaq son 1 oyunda məğlub
@@ -49,8 +49,8 @@ jobs:
       HB_HT_BTTS_OF: "10"          # hər iki komanda: son 10 oyunun ...
       HB_HT_BTTS_MIN: "2"          # ... ən azı 2-sində 1-ci hissə qol/qol olub
       HB_H2H_LAST: "6"             # aralarındakı son 6 oyun:
-      HB_H2H_OVER35_MIN: "0"       #   ən azı 1-i 3.5 üst
-      HB_H2H_OVER25_MIN: "2"       #   ən azı 1-i 2.5 üst (3.5 üst oyun 2.5 üst kimi də sayılır; "2" = ayrıca bir oyun da)
+      HB_H2H_OVER35_MIN: "1"       #   ən azı 1-i 3.5 üst
+      HB_H2H_OVER25_MIN: "1"       #   ən azı 1-i 2.5 üst (3.5 üst oyun 2.5 üst kimi də sayılır; "2" = ayrıca bir oyun da)
       # Penalty & Red şərtləri
       PR_COUNT: "total"            # qırmızı/penalti sayı: "total" = oyundakı hər iki komanda, "own" = yalnız komandanın özü
       PR_NO_RED_N: "4"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
@@ -69,14 +69,20 @@ jobs:
       YC_OVER_MIN: "4"             # ... ≥ 4 sarı ("3.5 üst")
       YC_POINTS_DIFF_MAX: "6"      # cədvəldə xal fərqi < 6 (hansının öndə olması fərq etmir)
       # Over 3.5 şərtləri
-      O35_HOME_UNDER25: "2"        # ev sahibi: son 2 oyun 2.5 alt
-      O35_HOME_UNDER35: "6"        # ev sahibi: son 6 oyun 3.5 alt (hamısı ≤ 3 qol)
-      O35_HOME_OVER25_OF: "6"      # ev sahibi: son 6 oyunun ...
-      O35_HOME_OVER25_MIN: "2"     # ... ən azı 2-si 2.5 üst (tam 3 qol)
-      O35_AWAY_UNDER25: "2"        # qonaq: son 2 oyun 2.5 alt
-      O35_AWAY_OVER35_OF: "6"      # qonaq: son 6 oyunun ...
-      O35_AWAY_OVER35_MIN: "1"     # ... ən azı 1-i 3.5 üst
-      O35_H2H_LAST: "5"            # qarşılıqlı son 5 oyun
+      O35_HOME_SCORELESS: "1"      # ev sahibi: son 1 oyunda qol vurmayıb
+      O35_HOME_UNDER35: "2"        # ev sahibi: son 2 oyun 3.5 alt (hər biri ≤ 3 qol)
+      O35_HOME_OVER35_OF: "10"     # ev sahibi: son 10 oyunun ...
+      O35_HOME_OVER35_MIN: "4"     # ... ən azı 4-ü 3.5 üst
+      O35_HOME_UNDER25: "0"        # (köhnə şərt, bağlı) ev sahibi: son N oyun 2.5 alt
+      O35_HOME_OVER25_OF: "0"      # (köhnə şərt, bağlı) ev sahibi: son N oyunun ...
+      O35_HOME_OVER25_MIN: "0"     # ... ən azı M-i 2.5 üst
+      O35_AWAY_LOST: "1"           # qonaq: son 1 oyunda məğlub
+      O35_AWAY_MAX_GOALS: "1"      # qonaq: son oyunda ən çoxu 1 qol vurub ("-1" = şərt yoxdur)
+      O35_AWAY_UNDER35: "2"        # qonaq: son 2 oyun 3.5 alt
+      O35_AWAY_OVER35_OF: "10"     # qonaq: son 10 oyunun ...
+      O35_AWAY_OVER35_MIN: "3"     # ... ən azı 3-ü 3.5 üst
+      O35_AWAY_UNDER25: "0"        # (köhnə şərt, bağlı) qonaq: son N oyun 2.5 alt
+      O35_H2H_LAST: "6"            # qarşılıqlı son 6 oyun
       O35_H2H_OVER35_MIN: "2"      # ... ən azı 2-si 3.5 üst
       # Over 2.5 şərtləri
       O25_HOME_UNDER_MIN: "4"      # ev sahibi: son 4–5 oyun (tam olaraq) 2.5 alt ...
