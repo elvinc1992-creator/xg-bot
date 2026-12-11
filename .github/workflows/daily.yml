@@ -72,7 +72,7 @@ jobs:
       O35_HOME_SCORELESS: "1"      # ev sahibi: son 1 oyunda qol vurmayıb
       O35_HOME_UNDER35: "2"        # ev sahibi: son 2 oyun 3.5 alt (hər biri ≤ 3 qol)
       O35_HOME_OVER35_OF: "10"     # ev sahibi: son 10 oyunun ...
-      O35_HOME_OVER35_MIN: "4"     # ... ən azı 4-ü 3.5 üst
+      O35_HOME_OVER35_MIN: "3"     # ... ən azı 4-ü 3.5 üst
       O35_HOME_UNDER25: "0"        # (köhnə şərt, bağlı) ev sahibi: son N oyun 2.5 alt
       O35_HOME_OVER25_OF: "0"      # (köhnə şərt, bağlı) ev sahibi: son N oyunun ...
       O35_HOME_OVER25_MIN: "0"     # ... ən azı M-i 2.5 üst
