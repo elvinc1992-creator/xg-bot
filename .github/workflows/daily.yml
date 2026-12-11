@@ -41,7 +41,7 @@ jobs:
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # Penalty & Red şərtləri
       PR_COUNT: "total"            # qırmızı/penalti sayı: "total" = oyundakı hər iki komanda, "own" = yalnız komandanın özü
-      PR_NO_RED_N: "4"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
+      PR_NO_RED_N: "3"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
       PR_RED_NEXT_N: "4"           # ondan əvvəlki 4 oyunun (5–8) ...
       PR_RED_NEXT_MIN: "1"         # ... ən azı 1-ində qırmızı olsun ("0" = bu şərt yoxlanılmır)
       PR_H2H_LAST: "5"             # aralarındakı son 5 oyun:
