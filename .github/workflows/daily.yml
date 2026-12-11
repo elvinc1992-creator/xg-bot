@@ -42,7 +42,7 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # VAR şərtləri
-      VAR_HOME_LOST: "2"           # ev sahibi son 2 oyunda məğlub
+      VAR_HOME_LOST: "1"           # ev sahibi son 2 oyunda məğlub
       VAR_AWAY_LOST: "1"           # qonaq son 1 oyunda məğlub
       VAR_NO_VAR_N: "2"            # hər iki komandanın son 2 oyununun heç birində VAR baxışı olmayıb
       VAR_H2H_LAST: "5"            # aralarındakı son 5 oyunun ...
