@@ -31,7 +31,8 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_VAR: "true"           # VAR nəticələri (aşağıdakı VAR_* şərtləri)
+      SCREEN_GG: "true"            # H2H BTTS nəticələri (aşağıdakı GG_* şərtləri)
+      SCREEN_VAR: "false"          # VAR nəticələri (aşağıdakı VAR_* şərtləri)
       SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
       SCREEN_HB: "false"           # HT BTTS nəticələri (aşağıdakı HB_* şərtləri)
       SCREEN_PR: "false"           # Penalty & Red nəticələri (aşağıdakı PR_* şərtləri)
@@ -41,8 +42,14 @@ jobs:
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # H2H BTTS şərtləri
+      GG_HOME_SCORELESS: "1"       # ev sahibi son 1 oyunda qol vurmayıb
+      GG_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
+      GG_H2H_LAST: "5"             # aralarındakı son 5 oyun:
+      GG_H2H_LAST_NO_BTTS: "true"  #   sonuncu qol/qol olmayıb
+      GG_H2H_BTTS_MIN: "4"         #   ondan əvvəlkilərin (2–5-ci) ən azı 4-ü qol/qol olub
       # VAR şərtləri
-      VAR_HOME_LOST: "1"           # ev sahibi son 2 oyunda məğlub
+      VAR_HOME_LOST: "2"           # ev sahibi son 2 oyunda məğlub
       VAR_AWAY_LOST: "1"           # qonaq son 1 oyunda məğlub
       VAR_NO_VAR_N: "2"            # hər iki komandanın son 2 oyununun heç birində VAR baxışı olmayıb
       VAR_H2H_LAST: "5"            # aralarındakı son 5 oyunun ...
