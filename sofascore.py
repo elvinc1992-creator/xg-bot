@@ -315,6 +315,40 @@ class SofaScoreClient:
                         return int(h), int(a)
         return None
 
+    def event_incidents(self, event_id: int) -> Optional[list]:
+        """Oyun hadisələri (kartlar, qollar, penaltilər); yoxdursa None."""
+        path = f"/event/{event_id}/incidents"
+        hit = self.cache.get(path)
+        if hit is not None:
+            return None if hit == _NONE_MARKER else hit.get("incidents")
+        try:
+            data = self._request(path)
+        except NotFoundError:
+            self.cache.set(path, _NONE_MARKER, TTL_STATS)
+            return None
+        self.cache.set(path, data, TTL_STATS)
+        return (data or {}).get("incidents")
+
+    def event_discipline(self, event_id: int) -> dict:
+        """{"red": (ev, qonaq) | None, "pen": (ev, qonaq) | None} — qırmızı vərəqə və penalti (vurulan + vurulmayan)."""
+        incidents = self.event_incidents(event_id)
+        if not incidents:
+            return {"red": None, "pen": None}
+        red, pen = [0, 0], [0, 0]
+        for inc in incidents:
+            if not isinstance(inc, dict):
+                continue
+            idx = 0 if inc.get("isHome") else 1
+            itype = str(inc.get("incidentType") or "").lower()
+            iclass = str(inc.get("incidentClass") or "").lower()
+            if itype == "card" and iclass in ("red", "yellowred"):
+                red[idx] += 1
+            elif itype == "goal" and str(inc.get("from") or "").lower() == "penalty":
+                pen[idx] += 1
+            elif itype == "ingamepenalty":                      # vurulmayan penalti
+                pen[idx] += 1
+        return {"red": (red[0], red[1]), "pen": (pen[0], pen[1])}
+
     def standings_points(self, league_id, season, home_id: int, away_id: int, event: Optional[dict] = None) -> Optional[dict]:
         """Eyni cədvəldəki xal: {"home": (xal, yer), "away": (xal, yer), "group": ad}; yoxdursa None."""
         ut_id = league_id

@@ -33,7 +33,7 @@ from analyzer import Analyzer, AnalysisResult, parse_date_args
 from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
-from formatter import esc, fmt_num, format_reports, split_message, yc_count_label
+from formatter import esc, fmt_num, format_reports, pr_count_label, split_message, yc_count_label
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -126,6 +126,13 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
+    if s.screen_pr:
+        screens.append(
+            f"• <b>Penalty &amp; Red</b>: hər iki komanda son {s.pr_no_red_n} oyunda qırmızısız, ondan əvvəlki "
+            f"{s.pr_red_next_n} oyunun ≥{s.pr_red_next_min}-ində qırmızı; aralarındakı son {s.pr_h2h_last} oyun: "
+            f"{'sonuncuda nə qırmızı, nə penalti; ' if s.pr_h2h_last_clean else ''}≥{s.pr_h2h_red_pen_min}-ində "
+            f"{'eyni oyunda ' if s.pr_h2h_red_pen_same else ''}həm qırmızı, həm penalti; ≥{s.pr_h2h_over35_min}-i 3.5 üst "
+            f"(sayım {pr_count_label(s)})")
     if s.screen_yc:
         pos = " və ya ".join(f"{p}-cü" for p in s.yc_over_positions)
         screens.append(
@@ -327,7 +334,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: YC {'açıq' if s.screen_yc else 'bağlı'}, Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, "
+        f"Ekranlar: PR {'açıq' if s.screen_pr else 'bağlı'}, YC {'açıq' if s.screen_yc else 'bağlı'}, "
+        f"Over3.5 {'açıq' if s.screen_o35 else 'bağlı'}, "
         f"Over2.5 {'açıq' if s.screen_o25 else 'bağlı'}, "
         f"HT {'açıq' if s.screen_ht else 'bağlı'}, "
         f"BTTS {'açıq' if s.screen_btts else 'bağlı'}, "

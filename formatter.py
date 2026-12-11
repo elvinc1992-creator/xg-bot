@@ -5,8 +5,8 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import (AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, StreakCheck, TeamCheck, YcCheck,
-                      btts_no, parse_ht_rules, yellow_count)
+from analyzer import (AnalysisResult, BttsCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck, StreakCheck, TeamCheck,
+                      YcCheck, btts_no, disc_count, parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -513,9 +513,102 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _disc_txt(p: PastMatch, kind: str, s) -> str:
+    """"🟥 1 (1+0)" / "⚽P 2 (1+1)" — cəmi və (ev + qonaq); "own" rejimində yalnız komandanın özü."""
+    v = disc_count(p, kind, s.pr_count)
+    if v is None:
+        return "?"
+    if s.pr_count == "own":
+        return str(v)
+    h, a = p.home_away(kind)
+    return f"{v} ({h}+{a})"
+
+
+def _pr_line(p: PastMatch, pos: int, s, with_year: bool = False) -> str:
+    when = f"{p.start:%d.%m.%Y}" if with_year else f"{p.start:%d.%m}"
+    red = disc_count(p, "red", s.pr_count)
+    if pos <= s.pr_no_red_n:
+        mark = "?" if red is None else ("✔" if red == 0 else "✖")
+        tag = f"qırmızısız {mark}"
+    elif pos <= s.pr_no_red_n + s.pr_red_next_n:
+        tag = "🟥 var" if red else ("?" if red is None else "—")
+    else:
+        tag = ""
+    return f"      • {when}  {esc(p.home)} {_score(p)} {esc(p.away)}  🟥 {_disc_txt(p, 'red', s)}  {tag}".rstrip()
+
+
+def _pr_h2h_line(p: PastMatch, s) -> str:
+    red, pen = disc_count(p, "red", s.pr_count), disc_count(p, "pen", s.pr_count)
+    marks = []
+    if red and pen:
+        marks.append("🟥+⚽P ✔")
+    if p.total_goals is not None and p.total_goals >= 4:
+        marks.append("3.5 üst ✔")
+    return (f"      • {p.start:%d.%m.%Y}  {esc(p.home)} {_score(p)} {esc(p.away)}  "
+            f"🟥 {_disc_txt(p, 'red', s)} · ⚽P {_disc_txt(p, 'pen', s)}  {' '.join(marks)}").rstrip()
+
+
+def _pr_block(m, c: PrCheck, s) -> list[str]:
+    n_show = s.pr_no_red_n + (s.pr_red_next_n if s.pr_red_next_min > 0 else 0)
+    form = f"son {s.pr_no_red_n} oyun qırmızısız, ondan əvvəlki {s.pr_red_next_n} oyunda ≥{s.pr_red_next_min} qırmızı"
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: {form}"]
+    lines += [_pr_line(p, i + 1, s) for i, p in enumerate(c.home_matches[:n_show])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: {form}")
+    lines += [_pr_line(p, i + 1, s) for i, p in enumerate(c.away_matches[:n_show])]
+    last = "✔" if c.h2h_last_clean else ("?" if c.h2h_last_clean is None else "✖")
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: sonuncu qırmızısız və penaltisiz {last} · "
+                 f"həm qırmızı, həm penalti: <b>{c.h2h_red_pen}</b> oyun · 3.5 üst: <b>{c.h2h_over35}</b> oyun")
+    lines += [_pr_h2h_line(p, s) for p in c.h2h]
+    return lines
+
+
+def pr_count_label(s) -> str:
+    return "yalnız komandanın özü üzrə" if s.pr_count == "own" else "oyundakı hər iki komanda üzrə"
+
+
+def format_pr(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    same = "eyni oyunda " if s.pr_h2h_red_pen_same else ""
+    clean = "sonuncuda nə qırmızı, nə penalti · " if s.pr_h2h_last_clean else ""
+    lines = [
+        f"🟥 <b>Penalty &amp; Red nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: hər iki komanda son {s.pr_no_red_n} oyunda qırmızı vərəqə görməyib, ondan əvvəlki {s.pr_red_next_n} "
+        f"oyunun ən azı {s.pr_red_next_min}-ində qırmızı var · aralarındakı son {s.pr_h2h_last} oyun: {clean}"
+        f"ən azı {s.pr_h2h_red_pen_min}-ində {same}həm qırmızı, həm penalti · ən azı {s.pr_h2h_over35_min}-i 3.5 üst "
+        f"(qırmızı/penalti sayı {pr_count_label(s)})",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.pr_candidates} · "
+        f"uyğun: <b>{len(res.pr_matches)}</b>",
+    ]
+    if res.pr_events_missing:
+        lines.append(f"ℹ️ {res.pr_events_missing} oyunda qırmızı/penalti məlumatı tam tapılmadı")
+    if res.pr_errors:
+        lines.append(f"⚠️ {res.pr_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.pr_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.pr_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _pr_block(m, m.pr, s)
+    return "\n".join(lines)
+
+
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_pr:
+        reports.append(format_pr(res, settings))
     if res.screen_yc:
         reports.append(format_yc(res, settings))
     if res.screen_o35:
@@ -532,7 +625,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya "
+            "SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports

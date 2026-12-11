@@ -52,13 +52,29 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", True))
+    screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", True))
+    screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", False))
     screen_o35: bool = field(default_factory=lambda: _env_bool("SCREEN_O35", False))
     screen_o25: bool = field(default_factory=lambda: _env_bool("SCREEN_O25", False))
     screen_ht: bool = field(default_factory=lambda: _env_bool("SCREEN_HT", False))
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "Penalty & Red" ekranı -------------------------------------------------------------
+    # Hər iki komanda: son NO_RED_N oyunda qırmızı vərəqə olmasın; ondan əvvəlki RED_NEXT_N oyunun ən azı
+    # RED_NEXT_MIN-ində qırmızı olsun. Aralarındakı (h2h) son H2H_LAST oyun: sonuncuda nə qırmızı, nə penalti
+    # (H2H_LAST_CLEAN); ən azı H2H_RED_PEN_MIN oyunda həm qırmızı, həm penalti (H2H_RED_PEN_SAME: eyni oyunda);
+    # ən azı H2H_OVER35_MIN oyun 3.5 üst. PR_COUNT: "total" — oyundakı hər iki komanda; "own" — yalnız komandanın özü
+    pr_count: str = field(default_factory=lambda: _env("PR_COUNT", "total").strip().lower())
+    pr_no_red_n: int = field(default_factory=lambda: int(_env("PR_NO_RED_N", "4")))
+    pr_red_next_n: int = field(default_factory=lambda: int(_env("PR_RED_NEXT_N", "4")))
+    pr_red_next_min: int = field(default_factory=lambda: int(_env("PR_RED_NEXT_MIN", "1")))
+    pr_h2h_last: int = field(default_factory=lambda: int(_env("PR_H2H_LAST", "5")))
+    pr_h2h_last_clean: bool = field(default_factory=lambda: _env_bool("PR_H2H_LAST_CLEAN", True))
+    pr_h2h_red_pen_min: int = field(default_factory=lambda: int(_env("PR_H2H_RED_PEN_MIN", "1")))
+    pr_h2h_red_pen_same: bool = field(default_factory=lambda: _env_bool("PR_H2H_RED_PEN_SAME", True))
+    pr_h2h_over35_min: int = field(default_factory=lambda: int(_env("PR_H2H_OVER35_MIN", "1")))
 
     # --- "Yellow Card" ekranı ---------------------------------------------------------------
     # Hər iki komanda: son N oyunda sarı vərəqə ≤ UNDER_MAX ("2.5 alt"); OVER_POSITIONS-dakı oyunlardan

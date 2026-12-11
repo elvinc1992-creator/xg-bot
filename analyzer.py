@@ -119,6 +119,10 @@ class PastMatch:
     away_ht: Optional[int] = None
     yellow_for: Optional[int] = None  # komandanın bu oyundakı sarı vərəqəsi
     yellow_against: Optional[int] = None
+    red_for: Optional[int] = None     # qırmızı vərəqə (komandanın özü / rəqib)
+    red_against: Optional[int] = None
+    pen_for: Optional[int] = None     # penalti — vurulan + vurulmayan (komandanın lehinə / rəqibin lehinə)
+    pen_against: Optional[int] = None
 
     @property
     def yellow_total(self) -> Optional[int]:
@@ -134,6 +138,23 @@ class PastMatch:
     @property
     def yellow_away(self) -> Optional[int]:
         return self.yellow_against if self.is_home else self.yellow_for
+
+    @property
+    def red_total(self) -> Optional[int]:
+        if self.red_for is None or self.red_against is None:
+            return None
+        return self.red_for + self.red_against
+
+    @property
+    def pen_total(self) -> Optional[int]:
+        if self.pen_for is None or self.pen_against is None:
+            return None
+        return self.pen_for + self.pen_against
+
+    def home_away(self, kind: str) -> tuple[Optional[int], Optional[int]]:
+        """kind: "red" | "pen" | "yellow" — (ev sahibi, qonaq) sırası ilə."""
+        own, opp = getattr(self, f"{kind}_for"), getattr(self, f"{kind}_against")
+        return (own, opp) if self.is_home else (opp, own)
 
     @property
     def goals_for(self) -> Optional[int]:
@@ -264,6 +285,24 @@ class O35Check:
 
 
 @dataclass
+class PrCheck:
+    """'Penalty & Red' ekranı: qırmızı vərəqə forması + qarşılıqlı oyunlarda qırmızı/penalti/qol."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_ok: bool = False
+    away_ok: bool = False
+    events_missing: bool = False          # komandaların oyunlarında qırmızı/penalti məlumatı tapılmayıb
+    h2h_last_clean: Optional[bool] = None # aralarındakı son oyunda nə qırmızı, nə penalti
+    h2h_red_pen: int = 0                  # həm qırmızı, həm penalti olan h2h oyun sayı
+    h2h_over35: int = 0
+    h2h_ok: bool = False
+    h2h_missing: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class YcCheck:
     """'Yellow Card' ekranı: sarı vərəqə forması və cədvəldə xal fərqi."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -298,6 +337,7 @@ class UpcomingMatch:
     o25: Optional[O25Check] = None
     o35: Optional[O35Check] = None
     yc: Optional[YcCheck] = None
+    pr: Optional[PrCheck] = None
 
 
 @dataclass
@@ -351,6 +391,12 @@ class AnalysisResult:
     yc_cards_missing: int = 0         # sarı vərəqə statistikası tapılmayan oyunlar
     yc_errors: int = 0
     screen_yc: bool = False
+    # Penalty & Red ekranı
+    pr_matches: list[UpcomingMatch] = field(default_factory=list)
+    pr_candidates: int = 0            # hər iki komandanın forma şərtini keçən oyunlar
+    pr_events_missing: int = 0        # qırmızı/penalti məlumatı tapılmayan oyunlar
+    pr_errors: int = 0
+    screen_pr: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -398,6 +444,32 @@ def parse_ht_rules(rules: list[str]) -> list[tuple[int, int]]:
 def yellow_count(p: PastMatch, count: str = "total") -> Optional[int]:
     """count="total" — oyundakı bütün sarı vərəqələr (hər iki komanda); "own" — yalnız komandanın özü."""
     return p.yellow_for if count == "own" else p.yellow_total
+
+
+def disc_count(p: PastMatch, kind: str, count: str = "total") -> Optional[int]:
+    """kind: "red" | "pen"; count="total" — oyundakı hər iki komanda, "own" — yalnız komandanın özü."""
+    if count == "own":
+        return getattr(p, f"{kind}_for")
+    return getattr(p, f"{kind}_total")
+
+
+def red_form_ok(past: list[PastMatch], no_red_n: int, next_n: int, next_min: int, count: str = "total") -> bool:
+    """
+    past — ən yenisi birinci. Son no_red_n oyunda qırmızı vərəqə yoxdur VƏ ondan əvvəlki next_n oyunun
+    ən azı next_min-ində qırmızı var. Məlumat bilinmirsə ödənmir.
+    """
+    need = no_red_n + (next_n if next_min > 0 else 0)
+    if len(past) < need:
+        return False
+    recent = [disc_count(p, "red", count) for p in past[:no_red_n]]
+    if any(v is None or v > 0 for v in recent):
+        return False
+    if next_min <= 0:
+        return True
+    nxt = [disc_count(p, "red", count) for p in past[no_red_n:no_red_n + next_n]]
+    if any(v is None for v in nxt):
+        return False
+    return sum(1 for v in nxt if v > 0) >= next_min
 
 
 def yellow_form_ok(past: list[PastMatch], under_n: int, under_max: int, over_positions: list[int], over_min: int,
@@ -593,6 +665,8 @@ class Analyzer:
             self._check_o35(upcoming, progress)
         if s.screen_yc:
             self._check_yc(upcoming, progress)
+        if s.screen_pr:
+            self._check_pr(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -638,6 +712,11 @@ class Analyzer:
             yc_cards_missing=sum(1 for m in upcoming if m.yc and m.yc.cards_missing),
             yc_errors=sum(1 for m in upcoming if m.yc and m.yc.error),
             screen_yc=s.screen_yc,
+            pr_matches=sorted((m for m in upcoming if m.pr and m.pr.flagged), key=sort_key),
+            pr_candidates=sum(1 for m in upcoming if m.pr and m.pr.home_ok and m.pr.away_ok),
+            pr_events_missing=sum(1 for m in upcoming if m.pr and (m.pr.events_missing or m.pr.h2h_missing)),
+            pr_errors=sum(1 for m in upcoming if m.pr and m.pr.error),
+            screen_pr=s.screen_pr,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -712,6 +791,117 @@ class Analyzer:
             if isinstance(result, Exception):
                 log.warning("Sarı vərəqə yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
                 m.yc.error = str(result)
+
+    # -- Penalty & Red ekranı -----------------------------------------------------------
+
+    def _check_pr(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        s = self.settings
+        n_need = s.pr_no_red_n + (s.pr_red_next_n if s.pr_red_next_min > 0 else 0)
+
+        # 1) hər iki komandanın son oyunları (yerli, keşlənmiş hovuzdan)
+        def form_job(m: UpcomingMatch) -> PrCheck:
+            home_events = self.client.team_last_events(m.home_id, min_count=n_need)
+            away_events = self.client.team_last_events(m.away_id, min_count=n_need)
+            if s.ignore_friendlies:
+                home_events = [ev for ev in home_events if not _is_friendly(ev)]
+                away_events = [ev for ev in away_events if not _is_friendly(ev)]
+            return PrCheck(home_matches=[self._to_past(ev, m.home_id) for ev in home_events[:n_need]],
+                           away_matches=[self._to_past(ev, m.away_id) for ev in away_events[:n_need]])
+
+        for m, result in self._parallel(form_job, upcoming, progress, "Son oyunlar toplanır"):
+            if isinstance(result, Exception):
+                log.warning("Penalty & Red yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.pr = PrCheck(error=str(result))
+            else:
+                m.pr = result
+
+        # 2) oyun hadisələri toplu (20 oyun = 1 sorğu)
+        valid = [m for m in upcoming if m.pr and not m.pr.error]
+        self._prefetch_events([p.event_id for m in valid for p in m.pr.home_matches + m.pr.away_matches])
+
+        # 3) qırmızı vərəqə forması
+        def form_check_job(m: UpcomingMatch) -> PrCheck:
+            c = m.pr
+            for p in c.home_matches + c.away_matches:
+                self._fill_discipline(p)
+            c.events_missing = any(disc_count(p, "red", s.pr_count) is None
+                                   for p in c.home_matches[:n_need] + c.away_matches[:n_need])
+            c.home_ok = red_form_ok(c.home_matches, s.pr_no_red_n, s.pr_red_next_n, s.pr_red_next_min, s.pr_count)
+            c.away_ok = red_form_ok(c.away_matches, s.pr_no_red_n, s.pr_red_next_n, s.pr_red_next_min, s.pr_count)
+            return c
+
+        for m, result in self._parallel(form_check_job, valid, progress, "Qırmızı vərəqə forması yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Qırmızı vərəqə yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.pr.error = str(result)
+
+        # 4) namizədlər üçün qarşılıqlı oyunlar (hər oyun 1 sorğu, keşlənir)
+        candidates = [m for m in valid if not m.pr.error and m.pr.home_ok and m.pr.away_ok]
+
+        def h2h_job(m: UpcomingMatch) -> PrCheck:
+            c = m.pr
+            h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.pr_h2h_last, event_id=m.event_id)
+            c.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.pr_h2h_last]]
+            return c
+
+        for m, result in self._parallel(h2h_job, candidates, progress, "Qarşılıqlı oyunlar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("H2H alınmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.pr.error = str(result)
+
+        candidates = [m for m in candidates if not m.pr.error]
+        self._prefetch_events([p.event_id for m in candidates for p in m.pr.h2h])
+
+        # 5) h2h şərtləri (yerli)
+        for m in candidates:
+            c = m.pr
+            try:
+                for p in c.h2h:
+                    self._fill_discipline(p)
+                self._eval_pr_h2h(c)
+                c.flagged = c.home_ok and c.away_ok and c.h2h_ok
+            except Exception as exc:
+                log.warning("H2H şərtləri yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, exc)
+                c.error = str(exc)
+
+    def _eval_pr_h2h(self, c: PrCheck) -> None:
+        s = self.settings
+        reds = [disc_count(p, "red", s.pr_count) for p in c.h2h]
+        pens = [disc_count(p, "pen", s.pr_count) for p in c.h2h]
+        c.h2h_missing = any(v is None for v in reds + pens)
+        if c.h2h:
+            c.h2h_last_clean = None if (reds[0] is None or pens[0] is None) else (reds[0] == 0 and pens[0] == 0)
+        if s.pr_h2h_red_pen_same:
+            c.h2h_red_pen = sum(1 for r, pn in zip(reds, pens) if r and pn)
+        else:
+            c.h2h_red_pen = min(sum(1 for r in reds if r), sum(1 for pn in pens if pn))
+        c.h2h_over35 = sum(1 for p in c.h2h if p.total_goals is not None and p.total_goals >= 4)
+        c.h2h_ok = (
+            bool(c.h2h)
+            and (not s.pr_h2h_last_clean or c.h2h_last_clean is True)
+            and c.h2h_red_pen >= s.pr_h2h_red_pen_min
+            and c.h2h_over35 >= s.pr_h2h_over35_min
+        )
+
+    def _prefetch_events(self, ids: list[int]) -> None:
+        prefetch = getattr(self.client, "prefetch_stats", None)
+        if prefetch and ids:
+            try:
+                prefetch(list(dict.fromkeys(ids)), with_events=True)
+            except Exception as exc:
+                log.warning("Toplu hadisələr çəkilmədi: %s", exc)
+
+    def _fill_discipline(self, p: PastMatch) -> None:
+        if p.red_for is not None and p.pen_for is not None:
+            return
+        disc = self.client.event_discipline(p.event_id) or {}
+        red, pen = disc.get("red"), disc.get("pen")
+        if red is not None:
+            p.red_for, p.red_against = (red[0], red[1]) if p.is_home else (red[1], red[0])
+        if pen is not None:
+            p.pen_for, p.pen_against = (pen[0], pen[1]) if p.is_home else (pen[1], pen[0])
 
     def _fill_cards(self, p: PastMatch) -> None:
         if p.yellow_for is not None:
