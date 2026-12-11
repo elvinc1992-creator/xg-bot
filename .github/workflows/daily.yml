@@ -31,7 +31,8 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "week"
       # --- ekranlar ---
-      SCREEN_PR: "true"            # Penalty & Red nəticələri (aşağıdakı PR_* şərtləri)
+      SCREEN_HB: "true"            # HT BTTS nəticələri (aşağıdakı HB_* şərtləri)
+      SCREEN_PR: "false"           # Penalty & Red nəticələri (aşağıdakı PR_* şərtləri)
       SCREEN_YC: "false"           # Yellow Card nəticələri (aşağıdakı YC_* şərtləri)
       SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
       SCREEN_O25: "false"          # Over 2.5 nəticələri (aşağıdakı O25_* şərtləri)
@@ -39,9 +40,20 @@ jobs:
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # HT BTTS şərtləri
+      HB_HOME_SCORELESS: "2"       # ev sahibi son 2 oyunda qol vurmayıb
+      HB_HOME_LOST: "1"            # ev sahibi son 1 oyunda məğlub
+      HB_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
+      HB_AWAY_LOST: "1"            # qonaq son 1 oyunda məğlub
+      HB_HT_NO_BTTS_N: "3"         # hər iki komanda: son 3 oyunda 1-ci hissə qol/qol olmayıb
+      HB_HT_BTTS_OF: "10"          # hər iki komanda: son 10 oyunun ...
+      HB_HT_BTTS_MIN: "2"          # ... ən azı 2-sində 1-ci hissə qol/qol olub
+      HB_H2H_LAST: "6"             # aralarındakı son 6 oyun:
+      HB_H2H_OVER35_MIN: "1"       #   ən azı 1-i 3.5 üst
+      HB_H2H_OVER25_MIN: "1"       #   ən azı 1-i 2.5 üst (3.5 üst oyun 2.5 üst kimi də sayılır; "2" = ayrıca bir oyun da)
       # Penalty & Red şərtləri
       PR_COUNT: "total"            # qırmızı/penalti sayı: "total" = oyundakı hər iki komanda, "own" = yalnız komandanın özü
-      PR_NO_RED_N: "3"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
+      PR_NO_RED_N: "4"             # hər iki komanda: son 4 oyunda qırmızı vərəqə olmasın
       PR_RED_NEXT_N: "4"           # ondan əvvəlki 4 oyunun (5–8) ...
       PR_RED_NEXT_MIN: "1"         # ... ən azı 1-ində qırmızı olsun ("0" = bu şərt yoxlanılmır)
       PR_H2H_LAST: "5"             # aralarındakı son 5 oyun:
