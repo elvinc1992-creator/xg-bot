@@ -52,7 +52,8 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", True))
+    screen_gg: bool = field(default_factory=lambda: _env_bool("SCREEN_GG", True))
+    screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", False))
     screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", False))
     screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", False))
     screen_yc: bool = field(default_factory=lambda: _env_bool("SCREEN_YC", False))
@@ -62,6 +63,15 @@ class Settings:
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "H2H BTTS" ekranı ------------------------------------------------------------------
+    # Ev sahibi son HOME_SCORELESS, qonaq son AWAY_SCORELESS oyunda qol vurmayıb; aralarındakı son H2H_LAST oyundan
+    # sonuncusu qol/qol olmayıb (H2H_LAST_NO_BTTS), ondan əvvəlkilərin ən azı H2H_BTTS_MIN-i qol/qol olub.
+    gg_home_scoreless: int = field(default_factory=lambda: int(_env("GG_HOME_SCORELESS", "1")))
+    gg_away_scoreless: int = field(default_factory=lambda: int(_env("GG_AWAY_SCORELESS", "1")))
+    gg_h2h_last: int = field(default_factory=lambda: int(_env("GG_H2H_LAST", "5")))
+    gg_h2h_last_no_btts: bool = field(default_factory=lambda: _env_bool("GG_H2H_LAST_NO_BTTS", True))
+    gg_h2h_btts_min: int = field(default_factory=lambda: int(_env("GG_H2H_BTTS_MIN", "4")))
 
     # --- "VAR" ekranı -----------------------------------------------------------------------
     # Ev sahibi son HOME_LOST oyunda məğlub; qonaq son AWAY_LOST oyunda məğlub; hər iki komandanın son NO_VAR_N

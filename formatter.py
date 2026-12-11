@@ -5,8 +5,9 @@ import html
 from datetime import date
 from typing import Optional
 
-from analyzer import (AnalysisResult, BttsCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck, StreakCheck,
-                      TeamCheck, VarCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need, parse_ht_rules, yellow_count)
+from analyzer import (AnalysisResult, BttsCheck, GgCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck,
+                      StreakCheck, TeamCheck, VarCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need, parse_ht_rules,
+                      yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -567,6 +568,69 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _gg_line(p: PastMatch, pos: int, scoreless_n: int) -> str:
+    mark = ""
+    if pos <= scoreless_n:
+        mark = "  " + ("?" if p.goals_for is None else ("qolsuz ✔" if p.goals_for == 0 else "qolsuz ✖"))
+    return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}{mark}"
+
+
+def _gg_h2h_line(p: PastMatch, pos: int, s) -> str:
+    v = btts_no(p)
+    if v is None:
+        tag = "qol/qol ?"
+    elif pos == 1 and s.gg_h2h_last_no_btts:
+        tag = "qol/qol yox ✔" if v else "qol/qol var ✖"
+    else:
+        tag = "qol/qol ✔" if not v else "qol/qol —"
+    return f"      • {p.start:%d.%m.%Y}  {esc(p.home)} {_score(p)} {esc(p.away)}  {tag}"
+
+
+def _gg_block(m, c: GgCheck, s) -> list[str]:
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {s.gg_home_scoreless} oyunda qolsuz"]
+    lines += [_gg_line(p, i + 1, s.gg_home_scoreless) for i, p in enumerate(c.home_matches[:max(s.gg_home_scoreless, 1)])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s.gg_away_scoreless} oyunda qolsuz")
+    lines += [_gg_line(p, i + 1, s.gg_away_scoreless) for i, p in enumerate(c.away_matches[:max(s.gg_away_scoreless, 1)])]
+    last = "✔" if c.h2h_last_no_btts else ("?" if c.h2h_last_no_btts is None else "✖")
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: sonuncu qol/qol yox {last} · ondan əvvəlkilərdə qol/qol: "
+                 f"<b>{c.h2h_btts}</b> / {max(len(c.h2h) - 1, 0)}")
+    lines += [_gg_h2h_line(p, i + 1, s) for i, p in enumerate(c.h2h)]
+    return lines
+
+
+def format_gg(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    last_txt = "sonuncu qol/qol olmayıb, " if s.gg_h2h_last_no_btts else ""
+    lines = [
+        f"🤝 <b>H2H BTTS nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi son {s.gg_home_scoreless} oyunda qolsuz · qonaq son {s.gg_away_scoreless} oyunda qolsuz · "
+        f"aralarındakı son {s.gg_h2h_last} oyun: {last_txt}ondan əvvəlkilərin ən azı {poss(s.gg_h2h_btts_min)} qol/qol olub",
+        f"Yoxlanıldı: {res.events_checked} oyun · qolsuz şərtini keçən: {res.gg_candidates} · "
+        f"uyğun: <b>{len(res.gg_matches)}</b>",
+    ]
+    if res.gg_errors:
+        lines.append(f"⚠️ {res.gg_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.gg_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.gg_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _gg_block(m, m.gg, s)
+    return "\n".join(lines)
+
+
 def _var_txt(p: PastMatch) -> str:
     if p.var_total is None:
         return "VAR ?"
@@ -805,6 +869,8 @@ def format_pr(res: AnalysisResult, settings=None) -> str:
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_gg:
+        reports.append(format_gg(res, settings))
     if res.screen_var:
         reports.append(format_var(res, settings))
     if res.screen_hb:
@@ -827,8 +893,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, SCREEN_HT, "
-            "SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, "
+            "SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports

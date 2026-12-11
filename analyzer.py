@@ -294,6 +294,21 @@ class O35Check:
 
 
 @dataclass
+class GgCheck:
+    """'H2H BTTS' ekranı: hər iki komanda son oyunda qolsuz; aralarında sonuncu qol/qol yox, ondan əvvəlkilər qol/qol."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_ok: bool = False
+    away_ok: bool = False
+    h2h_last_no_btts: Optional[bool] = None   # aralarındakı son oyun qol/qol olmayıb
+    h2h_btts: int = 0                         # sonuncudan əvvəlki oyunlarda qol/qol sayı
+    h2h_ok: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class VarCheck:
     """'VAR' ekranı: məğlub forma + son oyunlarda VAR yoxluğu + qarşılıqlı oyunlarda VAR."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -387,6 +402,7 @@ class UpcomingMatch:
     pr: Optional[PrCheck] = None
     hb: Optional[HbCheck] = None
     var: Optional[VarCheck] = None
+    gg: Optional[GgCheck] = None
 
 
 @dataclass
@@ -458,6 +474,11 @@ class AnalysisResult:
     var_missing: int = 0              # VAR məlumatı tapılmayan oyunlar
     var_errors: int = 0
     screen_var: bool = False
+    # H2H BTTS ekranı
+    gg_matches: list[UpcomingMatch] = field(default_factory=list)
+    gg_candidates: int = 0            # hər iki komanda son oyunda qolsuz
+    gg_errors: int = 0
+    screen_gg: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -765,6 +786,8 @@ class Analyzer:
             self._check_hb(upcoming, progress)
         if s.screen_var:
             self._check_var(upcoming, progress)
+        if s.screen_gg:
+            self._check_gg(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -826,6 +849,10 @@ class Analyzer:
             var_missing=sum(1 for m in upcoming if m.var and (m.var.var_missing or m.var.h2h_missing)),
             var_errors=sum(1 for m in upcoming if m.var and m.var.error),
             screen_var=s.screen_var,
+            gg_matches=sorted((m for m in upcoming if m.gg and m.gg.flagged), key=sort_key),
+            gg_candidates=sum(1 for m in upcoming if m.gg and m.gg.home_ok and m.gg.away_ok),
+            gg_errors=sum(1 for m in upcoming if m.gg and m.gg.error),
+            screen_gg=s.screen_gg,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -1060,6 +1087,51 @@ class Analyzer:
             p.pen_for, p.pen_against = (pen[0], pen[1]) if p.is_home else (pen[1], pen[0])
         if var is not None:
             p.var_for, p.var_against = (var[0], var[1]) if p.is_home else (var[1], var[0])
+
+    # -- H2H BTTS ekranı ----------------------------------------------------------------
+
+    def _check_gg(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_gg, upcoming, progress, "H2H BTTS şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("H2H BTTS yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.gg = GgCheck(error=str(result))
+            else:
+                m.gg = result
+
+    def check_gg(self, m: UpcomingMatch) -> GgCheck:
+        """
+        Ev sahibi son N, qonaq son N oyunda qol vurmayıb. Aralarındakı son K oyun: sonuncu qol/qol olmayıb,
+        ondan əvvəlkilərin ən azı M-i qol/qol olub. Sorğu yalnız h2h üçün gedir (namizədlərə).
+        """
+        s = self.settings
+        n_home, n_away = max(s.gg_home_scoreless, 1), max(s.gg_away_scoreless, 1)
+        home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+        away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+        if s.ignore_friendlies:
+            home_events = [ev for ev in home_events if not _is_friendly(ev)]
+            away_events = [ev for ev in away_events if not _is_friendly(ev)]
+        home_past = [self._to_past(ev, m.home_id) for ev in home_events[:n_home]]
+        away_past = [self._to_past(ev, m.away_id) for ev in away_events[:n_away]]
+        check = GgCheck(home_matches=home_past, away_matches=away_past)
+        check.home_ok = len(home_past) >= n_home and _form_ok(home_past, s.gg_home_scoreless, 0, 0)
+        check.away_ok = len(away_past) >= n_away and _form_ok(away_past, s.gg_away_scoreless, 0, 0)
+        if not (check.home_ok and check.away_ok):
+            return check
+
+        h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.gg_h2h_last, event_id=m.event_id)
+        check.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.gg_h2h_last]]
+        if check.h2h:
+            check.h2h_last_no_btts = btts_no(check.h2h[0])
+            check.h2h_btts = sum(1 for p in check.h2h[1:] if btts_no(p) is False)
+        check.h2h_ok = (
+            bool(check.h2h)
+            and (not s.gg_h2h_last_no_btts or check.h2h_last_no_btts is True)
+            and check.h2h_btts >= s.gg_h2h_btts_min
+        )
+        check.flagged = check.h2h_ok
+        return check
 
     # -- VAR ekranı ---------------------------------------------------------------------
 
