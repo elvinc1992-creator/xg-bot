@@ -6,7 +6,7 @@ from datetime import date
 from typing import Optional
 
 from analyzer import (AnalysisResult, BttsCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck, StreakCheck,
-                      TeamCheck, YcCheck, btts_no, disc_count, ht_btts, parse_ht_rules, yellow_count)
+                      TeamCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need, parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -384,15 +384,71 @@ def format_o25(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def poss(n: int) -> str:
+    """Rəqəmə mənsubiyyət şəkilçisi: 1-i, 2-si, 3-ü, 4-ü, 5-i, 6-sı, 7-si, 8-i, 9-u, 10-u, 20-si, 30-u ..."""
+    units = {1: "i", 2: "si", 3: "ü", 4: "ü", 5: "i", 6: "sı", 7: "si", 8: "i", 9: "u"}
+    tens = {10: "u", 20: "si", 30: "u", 40: "ı", 50: "si", 60: "ı", 70: "i", 80: "i", 90: "ı"}
+    n = abs(int(n))
+    if n % 10:
+        return f"{n}-{units[n % 10]}"
+    if n % 100 in tens:
+        return f"{n}-{tens[n % 100]}"
+    return f"{n}-ü" if n % 1000 == 0 and n else f"{n}-ü"   # yüz-ü, min-i (nadir hal)
+
+
+def o35_home_text(s, c: Optional[O35Check] = None) -> str:
+    """Ev sahibinin aktiv şərtləri (0 = şərt yoxdur); c verilsə saylar da göstərilir."""
+    parts = []
+    if s.o35_home_scoreless:
+        parts.append(f"son {s.o35_home_scoreless} oyunda qolsuz")
+    if s.o35_home_under25:
+        parts.append(f"son {s.o35_home_under25} oyun 2.5 alt")
+    if s.o35_home_under35:
+        parts.append(f"son {s.o35_home_under35} oyun 3.5 alt")
+    if s.o35_home_over25_of and s.o35_home_over25_min:
+        parts.append(f"son {s.o35_home_over25_of} oyunda <b>{c.home_over25_count}</b> dəfə 2.5 üst" if c
+                     else f"son {s.o35_home_over25_of} oyunun ən azı {poss(s.o35_home_over25_min)} 2.5 üst")
+    if s.o35_home_over35_of and s.o35_home_over35_min:
+        parts.append(f"son {s.o35_home_over35_of} oyunda <b>{c.home_over35_count}</b> dəfə 3.5 üst" if c
+                     else f"son {s.o35_home_over35_of} oyunun ən azı {poss(s.o35_home_over35_min)} 3.5 üst")
+    return ", ".join(parts) or "şərt yoxdur"
+
+
+def o35_away_text(s, c: Optional[O35Check] = None) -> str:
+    parts = []
+    if s.o35_away_lost:
+        parts.append(f"son {s.o35_away_lost} oyunda məğlub")
+    if s.o35_away_max_goals >= 0:
+        parts.append(f"son oyunda ≤{s.o35_away_max_goals} qol")
+    if s.o35_away_under25:
+        parts.append(f"son {s.o35_away_under25} oyun 2.5 alt")
+    if s.o35_away_under35:
+        parts.append(f"son {s.o35_away_under35} oyun 3.5 alt")
+    if s.o35_away_over35_of and s.o35_away_over35_min:
+        parts.append(f"son {s.o35_away_over35_of} oyunda <b>{c.away_over35_count}</b> dəfə 3.5 üst" if c
+                     else f"son {s.o35_away_over35_of} oyunun ən azı {poss(s.o35_away_over35_min)} 3.5 üst")
+    return ", ".join(parts) or "şərt yoxdur"
+
+
+def _o35_line(p: PastMatch, pos: int, side: str, s) -> str:
+    marks = [_goals_mark(p)]
+    if side == "home" and pos <= s.o35_home_scoreless:
+        marks.append("?" if p.goals_for is None else ("qolsuz ✔" if p.goals_for == 0 else "qolsuz ✖"))
+    if side == "away":
+        if pos <= s.o35_away_lost:
+            marks.append("?" if p.lost is None else ("məğlub ✔" if p.lost else "məğlub ✖"))
+        if pos == 1 and s.o35_away_max_goals >= 0:
+            marks.append("?" if p.goals_for is None else
+                         (f"≤{s.o35_away_max_goals} qol ✔" if p.goals_for <= s.o35_away_max_goals else f"≤{s.o35_away_max_goals} qol ✖"))
+    return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {' · '.join(marks)}"
+
+
 def _o35_block(m, c: O35Check, s) -> list[str]:
-    n_home = max(s.o35_home_under25, s.o35_home_under35, s.o35_home_over25_of, 1)
-    n_away = max(s.o35_away_under25, s.o35_away_over35_of, 1)
-    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, "
-             f"son {s.o35_home_over25_of} oyunda <b>{c.home_over25_count}</b> dəfə 2.5 üst"]
-    lines += [_o25_line(p) for p in c.home_matches[:n_home]]
-    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: son {s.o35_away_under25} oyun 2.5 alt, "
-                 f"son {s.o35_away_over35_of} oyunda <b>{c.away_over35_count}</b> dəfə 3.5 üst")
-    lines += [_o25_line(p) for p in c.away_matches[:n_away]]
+    n_home, n_away = o35_need(s)
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: {o35_home_text(s, c)}"]
+    lines += [_o35_line(p, i + 1, "home", s) for i, p in enumerate(c.home_matches[:n_home])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: {o35_away_text(s, c)}")
+    lines += [_o35_line(p, i + 1, "away", s) for i, p in enumerate(c.away_matches[:n_away])]
     lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_over35}</b> dəfə 3.5 üst")
     lines += [_o25_line(p, with_year=True) for p in c.h2h]
     return lines
@@ -403,10 +459,8 @@ def format_o35(res: AnalysisResult, settings=None) -> str:
     s = settings or Settings()
     lines = [
         f"📊 <b>Over 3.5 nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: ev sahibi son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, son "
-        f"{s.o35_home_over25_of} oyunun ən azı {s.o35_home_over25_min}-si 2.5 üst · qonaq son {s.o35_away_under25} oyun "
-        f"2.5 alt, son {s.o35_away_over35_of} oyunun ən azı {s.o35_away_over35_min}-i 3.5 üst · aralarındakı son "
-        f"{s.o35_h2h_last} oyunun ən azı {s.o35_h2h_over35_min}-si 3.5 üst",
+        f"Meyar: ev sahibi {o35_home_text(s)} · qonaq {o35_away_text(s)} · aralarındakı son "
+        f"{s.o35_h2h_last} oyunun ən azı {poss(s.o35_h2h_over35_min)} 3.5 üst",
         f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.o35_candidates} · "
         f"uyğun: <b>{len(res.o35_matches)}</b>",
     ]

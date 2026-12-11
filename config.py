@@ -67,7 +67,7 @@ class Settings:
     # qol vurmayıb, son AWAY_LOST oyunda məğlub. Hər iki komanda: son HT_NO_BTTS_N oyunda 1-ci hissə qol/qol olmayıb;
     # son HT_BTTS_OF oyunun ən azı HT_BTTS_MIN-ində 1-ci hissə qol/qol olub. H2H: son H2H_LAST oyunun ən azı
     # H2H_OVER35_MIN-i 3.5 üst və ən azı H2H_OVER25_MIN-i 2.5 üst (3.5 üst oyun 2.5 üst kimi də sayılır).
-    hb_home_scoreless: int = field(default_factory=lambda: int(_env("HB_HOME_SCORELESS", "2")))
+    hb_home_scoreless: int = field(default_factory=lambda: int(_env("HB_HOME_SCORELESS", "1")))
     hb_home_lost: int = field(default_factory=lambda: int(_env("HB_HOME_LOST", "1")))
     hb_away_scoreless: int = field(default_factory=lambda: int(_env("HB_AWAY_SCORELESS", "1")))
     hb_away_lost: int = field(default_factory=lambda: int(_env("HB_AWAY_LOST", "1")))
@@ -107,17 +107,26 @@ class Settings:
     yc_points_diff_max: int = field(default_factory=lambda: int(_env("YC_POINTS_DIFF_MAX", "6")))
 
     # --- "Over 3.5" ekranı -------------------------------------------------------------------
-    # Ev sahibi: son N oyun 2.5 alt; son K oyun 3.5 alt (hamısı ≤ 3 qol); son K oyunun ən azı M-i 2.5 üst (= tam 3 qol)
-    o35_home_under25: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER25", "2")))
-    o35_home_under35: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER35", "6")))
-    o35_home_over25_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_OF", "6")))
-    o35_home_over25_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_MIN", "2")))
-    # Qonaq: son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst
-    o35_away_under25: int = field(default_factory=lambda: int(_env("O35_AWAY_UNDER25", "2")))
-    o35_away_over35_of: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_OF", "6")))
-    o35_away_over35_min: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_MIN", "1")))
+    # Hər şərt üçün 0 = şərt yoxdur (O35_AWAY_MAX_GOALS üçün -1).
+    # Ev sahibi: son SCORELESS oyunda qol vurmayıb; son UNDER25 oyun 2.5 alt; son UNDER35 oyun 3.5 alt (≤ 3 qol);
+    # son OVER25_OF oyunun ən azı OVER25_MIN-i 2.5 üst (tam 3 qol); son OVER35_OF oyunun ən azı OVER35_MIN-i 3.5 üst
+    o35_home_scoreless: int = field(default_factory=lambda: int(_env("O35_HOME_SCORELESS", "1")))
+    o35_home_under25: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER25", "0")))
+    o35_home_under35: int = field(default_factory=lambda: int(_env("O35_HOME_UNDER35", "2")))
+    o35_home_over25_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_OF", "0")))
+    o35_home_over25_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER25_MIN", "0")))
+    o35_home_over35_of: int = field(default_factory=lambda: int(_env("O35_HOME_OVER35_OF", "10")))
+    o35_home_over35_min: int = field(default_factory=lambda: int(_env("O35_HOME_OVER35_MIN", "4")))
+    # Qonaq: son LOST oyunda məğlub; son oyunda vurduğu qol ≤ MAX_GOALS; son UNDER25 oyun 2.5 alt; son UNDER35 oyun
+    # 3.5 alt; son OVER35_OF oyunun ən azı OVER35_MIN-i 3.5 üst
+    o35_away_lost: int = field(default_factory=lambda: int(_env("O35_AWAY_LOST", "1")))
+    o35_away_max_goals: int = field(default_factory=lambda: int(_env("O35_AWAY_MAX_GOALS", "1")))
+    o35_away_under25: int = field(default_factory=lambda: int(_env("O35_AWAY_UNDER25", "0")))
+    o35_away_under35: int = field(default_factory=lambda: int(_env("O35_AWAY_UNDER35", "2")))
+    o35_away_over35_of: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_OF", "10")))
+    o35_away_over35_min: int = field(default_factory=lambda: int(_env("O35_AWAY_OVER35_MIN", "3")))
     # Qarşılıqlı son N oyunun ən azı M-i 3.5 üst
-    o35_h2h_last: int = field(default_factory=lambda: int(_env("O35_H2H_LAST", "5")))
+    o35_h2h_last: int = field(default_factory=lambda: int(_env("O35_H2H_LAST", "6")))
     o35_h2h_over35_min: int = field(default_factory=lambda: int(_env("O35_H2H_OVER35_MIN", "2")))
 
     # --- "Over 2.5" ekranı -------------------------------------------------------------------

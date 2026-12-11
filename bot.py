@@ -33,7 +33,8 @@ from analyzer import Analyzer, AnalysisResult, parse_date_args
 from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
-from formatter import esc, fmt_num, format_reports, pr_count_label, split_message, yc_count_label
+from formatter import (esc, fmt_num, format_reports, o35_away_text, o35_home_text, poss, pr_count_label, split_message,
+                       yc_count_label)
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -146,10 +147,8 @@ def help_text(chat_id: int) -> str:
             f"cədvəldə xal fərqi &lt; {s.yc_points_diff_max}")
     if s.screen_o35:
         screens.append(
-            f"• <b>Over 3.5</b>: ev sahibi son {s.o35_home_under25} oyun 2.5 alt, son {s.o35_home_under35} oyun 3.5 alt, "
-            f"son {s.o35_home_over25_of}-da ≥{s.o35_home_over25_min} dəfə 2.5 üst; qonaq son {s.o35_away_under25} oyun 2.5 alt, "
-            f"son {s.o35_away_over35_of}-da ≥{s.o35_away_over35_min} dəfə 3.5 üst; aralarındakı son {s.o35_h2h_last} oyunun "
-            f"ən azı {s.o35_h2h_over35_min}-si 3.5 üst")
+            f"• <b>Over 3.5</b>: ev sahibi {o35_home_text(s)}; qonaq {o35_away_text(s)}; aralarındakı son "
+            f"{s.o35_h2h_last} oyunun ən azı {poss(s.o35_h2h_over35_min)} 3.5 üst")
     if s.screen_o25:
         from formatter import _cond_text as _ct
         screens.append(

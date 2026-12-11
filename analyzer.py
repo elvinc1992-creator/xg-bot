@@ -275,6 +275,7 @@ class O35Check:
     away_matches: list[PastMatch] = field(default_factory=list)
     h2h: list[PastMatch] = field(default_factory=list)
     home_over25_count: int = 0       # ev sahibinin son K oyununda 2.5 üst sayı
+    home_over35_count: int = 0       # ev sahibinin son K oyununda 3.5 üst sayı
     away_over35_count: int = 0       # qonağın son K oyununda 3.5 üst sayı
     home_ok: bool = False
     away_ok: bool = False
@@ -516,6 +517,16 @@ def yellow_form_ok(past: list[PastMatch], under_n: int, under_max: int, over_pos
         return True
     return any(vals[pos - 1] is not None and vals[pos - 1] >= over_min
                for pos in over_positions if 1 <= pos <= len(past))
+
+
+def o35_need(s) -> tuple[int, int]:
+    """'Over 3.5' ekranında ev sahibi / qonaq üçün lazım olan son oyun sayı."""
+    n_home = max(s.o35_home_scoreless, s.o35_home_under25, s.o35_home_under35,
+                 s.o35_home_over25_of if s.o35_home_over25_min > 0 else 0,
+                 s.o35_home_over35_of if s.o35_home_over35_min > 0 else 0, 1)
+    n_away = max(s.o35_away_lost, 1 if s.o35_away_max_goals >= 0 else 0, s.o35_away_under25, s.o35_away_under35,
+                 s.o35_away_over35_of if s.o35_away_over35_min > 0 else 0, 1)
+    return n_home, n_away
 
 
 def streak_goals_at_most(past: list[PastMatch], n: int, max_goals: int) -> bool:
@@ -1029,13 +1040,14 @@ class Analyzer:
 
     def check_o35(self, m: UpcomingMatch) -> O35Check:
         """
-        Ev sahibi: son N oyun 2.5 alt; son K oyun 3.5 alt; son K oyunun ən azı M-i 2.5 üst.
-        Qonaq:     son N oyun 2.5 alt; son K oyunun ən azı M-i 3.5 üst.
-        H2H:       son K oyunun ən azı L-i 3.5 üst.
+        Ev sahibi: son N oyun qolsuz; son N oyun 2.5 alt; son K oyun 3.5 alt; son K oyunun ən azı M-i 2.5 üst;
+                   son K oyunun ən azı M-i 3.5 üst.
+        Qonaq:     son N oyun məğlub; son oyunda ≤ X qol; son N oyun 2.5 alt; son K oyun 3.5 alt;
+                   son K oyunun ən azı M-i 3.5 üst.
+        H2H:       son K oyunun ən azı L-i 3.5 üst.  (0 = şərt yoxdur)
         """
         s = self.settings
-        n_home = max(s.o35_home_under25, s.o35_home_under35, s.o35_home_over25_of, 1)
-        n_away = max(s.o35_away_under25, s.o35_away_over35_of, 1)
+        n_home, n_away = o35_need(s)
         home_events = self.client.team_last_events(m.home_id, min_count=n_home)
         away_events = self.client.team_last_events(m.away_id, min_count=n_away)
         if s.ignore_friendlies:
@@ -1046,16 +1058,23 @@ class Analyzer:
         check = O35Check(home_matches=home_past, away_matches=away_past)
 
         check.home_over25_count = count_goals_at_least(home_past, s.o35_home_over25_of, 3)
+        check.home_over35_count = count_goals_at_least(home_past, s.o35_home_over35_of, 4)
         check.home_ok = (
             len(home_past) >= n_home
+            and _form_ok(home_past, s.o35_home_scoreless, 0, 0)
             and streak_goals_at_most(home_past, s.o35_home_under25, 2)
             and streak_goals_at_most(home_past, s.o35_home_under35, 3)
             and (s.o35_home_over25_of <= 0 or check.home_over25_count >= s.o35_home_over25_min)
+            and (s.o35_home_over35_of <= 0 or check.home_over35_count >= s.o35_home_over35_min)
         )
         check.away_over35_count = count_goals_at_least(away_past, s.o35_away_over35_of, 4)
         check.away_ok = (
             len(away_past) >= n_away
+            and _form_ok(away_past, 0, 0, s.o35_away_lost)
+            and (s.o35_away_max_goals < 0 or (away_past and away_past[0].goals_for is not None
+                                               and away_past[0].goals_for <= s.o35_away_max_goals))
             and streak_goals_at_most(away_past, s.o35_away_under25, 2)
+            and streak_goals_at_most(away_past, s.o35_away_under35, 3)
             and (s.o35_away_over35_of <= 0 or check.away_over35_count >= s.o35_away_over35_min)
         )
         if not (check.home_ok and check.away_ok):
