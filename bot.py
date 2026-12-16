@@ -29,12 +29,12 @@ from aiogram.types import BotCommand, Message
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from analyzer import Analyzer, AnalysisResult, parse_date_args
+from analyzer import Analyzer, AnalysisResult, parse_date_args, streak_metric_label
 from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
 from formatter import (esc, fmt_num, format_reports, o35_away_text, o35_home_text, poss, pr_count_label, split_message,
-                       tb_table_text, us_line_label, yc_count_label)
+                       tb_table_text, yc_count_label)
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -127,10 +127,13 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
-    if s.screen_us:
-        screens.append(
-            f"• <b>{us_line_label(s)} seriya</b>: komandanın son {s.us_window} oyununda hazırkı ardıcıl {us_line_label(s)} "
-            f"seriyası ≥{s.us_current_min}, ondan əvvəlki ən uzun seriya ≤{s.us_prev_max} (ev sahibi və ya qonaq)")
+    for key, flag in (("us", s.screen_us), ("bs", s.screen_bs)):
+        if flag:
+            cfg = s.streak_cfg(key)
+            label = streak_metric_label(cfg)
+            screens.append(
+                f"• <b>{label} seriya</b>: komandanın son {cfg.window} oyununda hazırkı ardıcıl {label} seriyası "
+                f"≥{cfg.current_min}, ondan əvvəlki ən uzun seriya ≤{cfg.prev_max} (ev sahibi və ya qonaq)")
     if s.screen_tb:
         screens.append(
             f"• <b>Cədvəl</b>: ev sahibi son {s.tb_home_scoreless} oyunda qolsuz, son {s.tb_home_lost} oyunda məğlub; qonaq son "
@@ -358,7 +361,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: US {'açıq' if s.screen_us else 'bağlı'}, TB {'açıq' if s.screen_tb else 'bağlı'}, "
+        f"Ekranlar: US {'açıq' if s.screen_us else 'bağlı'}, BS {'açıq' if s.screen_bs else 'bağlı'}, "
+        f"TB {'açıq' if s.screen_tb else 'bağlı'}, "
         f"GG {'açıq' if s.screen_gg else 'bağlı'}, "
         f"VAR {'açıq' if s.screen_var else 'bağlı'}, "
         f"HB {'açıq' if s.screen_hb else 'bağlı'}, "

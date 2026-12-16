@@ -31,6 +31,23 @@ def _env_list(name: str, default: str = "") -> list[str]:
 
 
 @dataclass
+class StreakCfg:
+    """Seriya ekranının parametrləri (us = 2.5 alt, bs = qol/qol)."""
+    key: str
+    metric: str            # under | over | btts | no_btts
+    window: int
+    current_min: int
+    prev_max: int
+    max_goals: int         # under: cəmi ≤ max_goals; over: cəmi > max_goals
+    min_matches: int
+    side: str              # any | home | away | both
+
+    @property
+    def min_needed(self) -> int:
+        return max(1, min(self.min_matches, self.window))
+
+
+@dataclass
 class Settings:
     # --- Telegram -----------------------------------------------------------
     bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
@@ -53,6 +70,7 @@ class Settings:
 
     # --- Ekranlar ----------------------------------------------------------------
     screen_us: bool = field(default_factory=lambda: _env_bool("SCREEN_US", True))
+    screen_bs: bool = field(default_factory=lambda: _env_bool("SCREEN_BS", True))
     screen_tb: bool = field(default_factory=lambda: _env_bool("SCREEN_TB", False))
     screen_gg: bool = field(default_factory=lambda: _env_bool("SCREEN_GG", False))
     screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", False))
@@ -70,12 +88,28 @@ class Settings:
     # Komandanın son WINDOW oyununa (bütün turnirlər) baxılır: hazırkı ardıcıl "≤ MAX_GOALS qol" seriyası
     # ≥ CURRENT_MIN olmalı, həmin pəncərədə ondan əvvəlki ən uzun belə seriya ≤ PREV_MAX olmalıdır.
     # SIDE: "any" — ev sahibi və ya qonaq (biri ödəsə kifayətdir), "home" / "away" / "both".
-    us_window: int = field(default_factory=lambda: int(_env("US_WINDOW", "15")))
+    us_metric: str = field(default_factory=lambda: _env("US_METRIC", "under").strip().lower())
+    us_window: int = field(default_factory=lambda: int(_env("US_WINDOW", "25")))
     us_current_min: int = field(default_factory=lambda: int(_env("US_CURRENT_MIN", "5")))
     us_prev_max: int = field(default_factory=lambda: int(_env("US_PREV_MAX", "4")))
     us_max_goals: int = field(default_factory=lambda: int(_env("US_MAX_GOALS", "2")))
-    us_min_matches: int = field(default_factory=lambda: int(_env("US_MIN_MATCHES", "10")))
+    us_min_matches: int = field(default_factory=lambda: int(_env("US_MIN_MATCHES", "25")))
     us_side: str = field(default_factory=lambda: _env("US_SIDE", "any").strip().lower())
+    # --- "Qol/qol seriya" ekranı — eyni məntiq, meyar: oyunda hər iki komanda qol vurub (BS_METRIC: btts | no_btts |
+    # under | over). Hər iki seriya ekranı eyni anda açıq ola bilər (ayrıca mesaj).
+    bs_metric: str = field(default_factory=lambda: _env("BS_METRIC", "btts").strip().lower())
+    bs_window: int = field(default_factory=lambda: int(_env("BS_WINDOW", "25")))
+    bs_current_min: int = field(default_factory=lambda: int(_env("BS_CURRENT_MIN", "5")))
+    bs_prev_max: int = field(default_factory=lambda: int(_env("BS_PREV_MAX", "4")))
+    bs_max_goals: int = field(default_factory=lambda: int(_env("BS_MAX_GOALS", "2")))
+    bs_min_matches: int = field(default_factory=lambda: int(_env("BS_MIN_MATCHES", "25")))
+    bs_side: str = field(default_factory=lambda: _env("BS_SIDE", "any").strip().lower())
+
+    def streak_cfg(self, key: str) -> "StreakCfg":
+        """Seriya ekranının parametrləri: key = "us" (2.5 alt) və ya "bs" (qol/qol)."""
+        g = lambda name: getattr(self, f"{key}_{name}")  # noqa: E731
+        return StreakCfg(key=key, metric=g("metric"), window=g("window"), current_min=g("current_min"),
+                         prev_max=g("prev_max"), max_goals=g("max_goals"), min_matches=g("min_matches"), side=g("side"))
 
     # --- "Cədvəl" ekranı --------------------------------------------------------------------
     # Ev sahibi son HOME_SCORELESS oyunda qol vurmayıb, son HOME_LOST oyunda məğlub; qonaq son AWAY_SCORELESS oyunda

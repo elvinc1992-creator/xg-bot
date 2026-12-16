@@ -7,7 +7,7 @@ from typing import Optional
 
 from analyzer import (AnalysisResult, BttsCheck, GgCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck,
                       StreakCheck, TbCheck, TeamCheck, UsCheck, UsTeam, VarCheck, YcCheck, btts_no, disc_count, ht_btts,
-                      o35_need, parse_ht_rules, yellow_count)
+                      o35_need, parse_ht_rules, streak_flags, streak_metric_label, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -569,58 +569,71 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
 
 
 def us_line_label(s) -> str:
-    """2 -> "2.5 alt", 3 -> "3.5 alt" """
-    return f"{s.us_max_goals}.5 alt"
+    return streak_metric_label(s.streak_cfg("us"))
 
 
-def _us_pattern(t: UsTeam, max_goals: int) -> str:
-    """Son oyunlar ən yenisi birinci: 🟩 = seriyaya uyğun (≤ N qol), ⬜ = üst, ❔ = bilinmir; '|' hazırkı seriyanın sonu."""
+STREAK_ICONS = {"under": "📉", "over": "📈", "btts": "🔁", "no_btts": "🚫"}
+
+
+def _streak_pattern(t: UsTeam, cfg) -> str:
+    """Son oyunlar ən yenisi birinci: 🟩 = meyar ödənir, ⬜ = ödənmir, ❔ = bilinmir; '|' hazırkı seriyanın sonu."""
     cells = []
-    for i, p in enumerate(t.matches):
-        tg = p.total_goals
-        cells.append("❔" if tg is None else ("🟩" if tg <= max_goals else "⬜"))
+    for i, f in enumerate(streak_flags(t.matches, cfg.metric, cfg.max_goals)):
+        cells.append("❔" if f is None else ("🟩" if f else "⬜"))
         if i + 1 == t.current and i + 1 < len(t.matches):
             cells.append("|")
     return " ".join(cells)
 
 
-def _us_team_lines(name: str, icon: str, t: UsTeam, s) -> list[str]:
-    label = us_line_label(s)
-    status = "✔" if t.ok else ("✖" if len(t.matches) >= s.us_min_matches else f"? ({len(t.matches)} oyun)")
+def _streak_match_tail(p: PastMatch, cfg) -> str:
+    if cfg.metric in ("btts", "no_btts"):
+        v = btts_no(p)
+        return "?" if v is None else ("qol/qol ✔" if not v else "qol/qol yox")
+    return "?" if p.total_goals is None else f"{p.total_goals} qol"
+
+
+def _streak_team_lines(name: str, icon: str, t: UsTeam, cfg) -> list[str]:
+    label = streak_metric_label(cfg)
+    status = "✔" if t.ok else ("✖" if len(t.matches) >= cfg.min_needed else f"? ({len(t.matches)} oyun)")
     lines = [f"   {icon} <b>{esc(name)}</b> {status}: hazırkı seriya <b>{t.current}</b> oyun {label} · "
              f"əvvəlki ən uzun seriya <b>{t.prev_max}</b> (son {len(t.matches)} oyunda)",
-             f"      {_us_pattern(t, s.us_max_goals)}"]
+             f"      {_streak_pattern(t, cfg)}"]
     if t.ok:
-        lines += [f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {p.total_goals} qol"
+        lines += [f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {_streak_match_tail(p, cfg)}"
                   for p in t.matches[:t.current]]
     return lines
 
 
-def _us_block(m, c: UsCheck, s) -> list[str]:
-    return _us_team_lines(m.home_name, "🏠", c.home, s) + _us_team_lines(m.away_name, "🚌", c.away, s)
+def _streak_screen_block(m, c: UsCheck, cfg) -> list[str]:
+    return _streak_team_lines(m.home_name, "🏠", c.home, cfg) + _streak_team_lines(m.away_name, "🚌", c.away, cfg)
 
 
-def format_us(res: AnalysisResult, settings=None) -> str:
+def format_streak_screen(res: AnalysisResult, settings, key: str) -> str:
     from config import Settings
     s = settings or Settings()
-    side = {"home": "yalnız ev sahibi", "away": "yalnız qonaq", "both": "hər iki komanda"}.get(s.us_side, "ev sahibi və ya qonaq")
+    cfg = s.streak_cfg(key)
+    label = streak_metric_label(cfg)
+    matches = getattr(res, f"{key}_matches")
+    side = {"home": "yalnız ev sahibi", "away": "yalnız qonaq", "both": "hər iki komanda"}.get(cfg.side, "ev sahibi və ya qonaq")
     lines = [
-        f"📉 <b>{us_line_label(s)} seriya nəticələri</b> — {_dates_range(res)}",
-        f"Meyar: komandanın son {s.us_window} oyununda (bütün turnirlər) hazırkı ardıcıl {us_line_label(s)} seriyası "
-        f"≥ {s.us_current_min}, ondan əvvəlki ən uzun seriya ≤ {s.us_prev_max} · {side}",
-        f"Yoxlanıldı: {res.events_checked} oyun · uyğun komanda: {res.us_teams} · uyğun oyun: <b>{len(res.us_matches)}</b>",
+        f"{STREAK_ICONS.get(cfg.metric, '📉')} <b>{label} seriya nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: komandanın son {cfg.window} oyununda (bütün turnirlər) hazırkı ardıcıl {label} seriyası "
+        f"≥ {cfg.current_min}, ondan əvvəlki ən uzun seriya ≤ {cfg.prev_max} · {side}",
+        f"Yoxlanıldı: {res.events_checked} oyun · uyğun komanda: {getattr(res, f'{key}_teams')} · "
+        f"uyğun oyun: <b>{len(matches)}</b>",
     ]
-    if res.us_short:
-        lines.append(f"ℹ️ {res.us_short} komandanın hovuzda {s.us_min_matches}-dan az oyunu var — yoxlanılmadı")
-    if res.us_errors:
-        lines.append(f"⚠️ {res.us_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+    short, errors = getattr(res, f"{key}_short"), getattr(res, f"{key}_errors")
+    if short:
+        lines.append(f"ℹ️ {short} komandanın hovuzda {cfg.min_needed}-dan az oyunu var — yoxlanılmadı")
+    if errors:
+        lines.append(f"⚠️ {errors} oyun xəta səbəbindən yoxlanıla bilmədi")
 
-    if not res.us_matches:
+    if not matches:
         lines += ["", "Meyara uyğun oyun tapılmadı."]
     else:
         cur_date: Optional[date] = None
         cur_league: Optional[str] = None
-        for m in res.us_matches:
+        for m in matches:
             d = m.start.date()
             if d != cur_date:
                 cur_date, cur_league = d, None
@@ -630,8 +643,16 @@ def format_us(res: AnalysisResult, settings=None) -> str:
                 cur_league = league
                 lines += ["", f"🏆 <i>{esc(league)}</i>"]
             lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
-            lines += _us_block(m, m.us, s)
+            lines += _streak_screen_block(m, getattr(m, key), cfg)
     return "\n".join(lines)
+
+
+def format_us(res: AnalysisResult, settings=None) -> str:
+    return format_streak_screen(res, settings, "us")
+
+
+def format_bs(res: AnalysisResult, settings=None) -> str:
+    return format_streak_screen(res, settings, "bs")
 
 
 def _tb_line(p: PastMatch, pos: int, scoreless_n: int, lost_n: int) -> str:
@@ -1011,6 +1032,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     reports: list[str] = []
     if res.screen_us:
         reports.append(format_us(res, settings))
+    if res.screen_bs:
+        reports.append(format_bs(res, settings))
     if res.screen_tb:
         reports.append(format_tb(res, settings))
     if res.screen_gg:
@@ -1037,7 +1060,7 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_US, SCREEN_TB, SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_US, SCREEN_BS, SCREEN_TB, SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, "
             "SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )

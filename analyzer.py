@@ -439,6 +439,7 @@ class UpcomingMatch:
     gg: Optional[GgCheck] = None
     tb: Optional[TbCheck] = None
     us: Optional[UsCheck] = None
+    bs: Optional[UsCheck] = None
 
 
 @dataclass
@@ -527,6 +528,12 @@ class AnalysisResult:
     us_short: int = 0                 # oyun sayı kifayət etməyən komandalar
     us_errors: int = 0
     screen_us: bool = False
+    # Qol/qol seriya ekranı (eyni struktur)
+    bs_matches: list[UpcomingMatch] = field(default_factory=list)
+    bs_teams: int = 0
+    bs_short: int = 0
+    bs_errors: int = 0
+    screen_bs: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -678,12 +685,32 @@ def _under15_streak(past: list[PastMatch], n: int) -> bool:
     return all(p.total_goals is not None and p.total_goals <= 1 for p in past[:n])
 
 
-def goal_streaks(past: list[PastMatch], max_goals: int) -> tuple[int, int]:
-    """
-    past — ən yenisi birinci. (hazırkı ardıcıl '≤ max_goals qol' seriyası, ondan əvvəlki ən uzun belə seriya).
-    Hesabı bilinməyən oyun seriyanı kəsir.
-    """
-    flags = [p.total_goals is not None and p.total_goals <= max_goals for p in past]
+def streak_metric_label(cfg) -> str:
+    """under -> "2.5 alt", over -> "2.5 üst", btts -> "qol/qol", no_btts -> "qol/qol yox"."""
+    if cfg.metric == "btts":
+        return "qol/qol"
+    if cfg.metric == "no_btts":
+        return "qol/qol yox"
+    if cfg.metric == "over":
+        return f"{cfg.max_goals}.5 üst"
+    return f"{cfg.max_goals}.5 alt"
+
+
+def streak_flags(past: list[PastMatch], metric: str, max_goals: int) -> list[Optional[bool]]:
+    """Hər oyun üçün meyar ödənir? (None = hesab bilinmir). past — ən yenisi birinci."""
+    out: list[Optional[bool]] = []
+    for p in past:
+        if metric in ("btts", "no_btts"):
+            v = btts_no(p)
+            out.append(None if v is None else (not v if metric == "btts" else v))
+        else:
+            t = p.total_goals
+            out.append(None if t is None else (t <= max_goals if metric == "under" else t > max_goals))
+    return out
+
+
+def streaks(flags: list[Optional[bool]]) -> tuple[int, int]:
+    """(hazırkı ardıcıl seriya, ondan əvvəlki ən uzun seriya). None seriyanı kəsir."""
     current = 0
     for f in flags:
         if not f:
@@ -694,6 +721,23 @@ def goal_streaks(past: list[PastMatch], max_goals: int) -> tuple[int, int]:
         run = run + 1 if f else 0
         prev_max = max(prev_max, run)
     return current, prev_max
+
+
+def goal_streaks(past: list[PastMatch], max_goals: int) -> tuple[int, int]:
+    """'≤ max_goals qol' seriyası — streaks(streak_flags(..., "under", ...)) qısayolu."""
+    return streaks(streak_flags(past, "under", max_goals))
+
+
+def streak_summary(upcoming: list, key: str, cfg, sort_key) -> dict:
+    """AnalysisResult üçün <key>_matches / _teams / _short / _errors sahələri."""
+    checks = [(m, getattr(m, key)) for m in upcoming if getattr(m, key)]
+    return {
+        f"{key}_matches": sorted((m for m, c in checks if c.flagged), key=sort_key),
+        f"{key}_teams": sum((1 if c.home.ok else 0) + (1 if c.away.ok else 0) for _, c in checks),
+        f"{key}_short": sum((1 if len(c.home.matches) < cfg.min_needed else 0)
+                            + (1 if len(c.away.matches) < cfg.min_needed else 0) for _, c in checks if not c.error),
+        f"{key}_errors": sum(1 for _, c in checks if c.error),
+    }
 
 
 def table_split_ok(standings: dict, top_side: str, top_n: int) -> bool:
@@ -866,7 +910,9 @@ class Analyzer:
         if s.screen_tb:
             self._check_tb(upcoming, progress)
         if s.screen_us:
-            self._check_us(upcoming, progress)
+            self._check_streak_screen(upcoming, progress, s.streak_cfg("us"))
+        if s.screen_bs:
+            self._check_streak_screen(upcoming, progress, s.streak_cfg("bs"))
 
         return AnalysisResult(
             dates=dates,
@@ -938,13 +984,10 @@ class Analyzer:
                             and m.tb.standings is None),
             tb_errors=sum(1 for m in upcoming if m.tb and m.tb.error),
             screen_tb=s.screen_tb,
-            us_matches=sorted((m for m in upcoming if m.us and m.us.flagged), key=sort_key),
-            us_teams=sum((1 if m.us.home.ok else 0) + (1 if m.us.away.ok else 0) for m in upcoming if m.us),
-            us_short=sum((1 if len(m.us.home.matches) < s.us_min_matches else 0)
-                         + (1 if len(m.us.away.matches) < s.us_min_matches else 0)
-                         for m in upcoming if m.us and not m.us.error),
-            us_errors=sum(1 for m in upcoming if m.us and m.us.error),
+            **streak_summary(upcoming, "us", s.streak_cfg("us"), sort_key),
             screen_us=s.screen_us,
+            **streak_summary(upcoming, "bs", s.streak_cfg("bs"), sort_key),
+            screen_bs=s.screen_bs,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -1180,40 +1223,43 @@ class Analyzer:
         if var is not None:
             p.var_for, p.var_against = (var[0], var[1]) if p.is_home else (var[1], var[0])
 
-    # -- 2.5 alt seriya ekranı ----------------------------------------------------------
+    # -- Seriya ekranları (2.5 alt / qol/qol) -------------------------------------------
 
-    def _check_us(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+    def _check_streak_screen(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn], cfg) -> None:
         if not upcoming:
             return
-        for m, result in self._parallel(self.check_us, upcoming, progress, "Seriyalar yoxlanılır"):
+        label = streak_metric_label(cfg)
+        for m, result in self._parallel(lambda m: self.check_streak_screen(m, cfg), upcoming, progress,
+                                        f"{label} seriyaları yoxlanılır"):
             if isinstance(result, Exception):
                 log.warning("Seriya yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
-                m.us = UsCheck(error=str(result))
+                setattr(m, cfg.key, UsCheck(error=str(result)))
             else:
-                m.us = result
+                setattr(m, cfg.key, result)
 
     def check_us(self, m: UpcomingMatch) -> UsCheck:
-        """Hər iki komandanın son WINDOW oyunu (bütün turnirlər) üzrə '≤ MAX_GOALS qol' seriyası. Sorğusuz (hovuzdan)."""
+        return self.check_streak_screen(m, self.settings.streak_cfg("us"))
+
+    def check_streak_screen(self, m: UpcomingMatch, cfg) -> UsCheck:
+        """Hər iki komandanın son WINDOW oyunu (bütün turnirlər) üzrə meyar seriyası. Sorğusuz (hovuzdan)."""
         s = self.settings
 
         def team(team_id: int) -> UsTeam:
-            events = self.client.team_last_events(team_id, min_count=s.us_window)
+            events = self.client.team_last_events(team_id, min_count=cfg.window)
             if s.ignore_friendlies:
                 events = [ev for ev in events if not _is_friendly(ev)]
-            past = [self._to_past(ev, team_id) for ev in events[:s.us_window]]
+            past = [self._to_past(ev, team_id) for ev in events[:cfg.window]]
             t = UsTeam(matches=past)
-            t.current, t.prev_max = goal_streaks(past, s.us_max_goals)
-            t.ok = (len(past) >= max(s.us_min_matches, 1) and t.current >= s.us_current_min
-                    and t.prev_max <= s.us_prev_max)
+            t.current, t.prev_max = streaks(streak_flags(past, cfg.metric, cfg.max_goals))
+            t.ok = (len(past) >= cfg.min_needed and t.current >= cfg.current_min and t.prev_max <= cfg.prev_max)
             return t
 
         check = UsCheck(home=team(m.home_id), away=team(m.away_id))
-        side = s.us_side
-        if side == "home":
+        if cfg.side == "home":
             check.flagged = check.home.ok
-        elif side == "away":
+        elif cfg.side == "away":
             check.flagged = check.away.ok
-        elif side == "both":
+        elif cfg.side == "both":
             check.flagged = check.home.ok and check.away.ok
         else:
             check.flagged = check.home.ok or check.away.ok
