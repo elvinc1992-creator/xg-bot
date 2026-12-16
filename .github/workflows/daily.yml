@@ -49,7 +49,7 @@ jobs:
       US_CURRENT_MIN: "5"          # hazırkı ardıcıl 2.5 alt seriyası ən azı 5 oyun
       US_PREV_MAX: "4"             # həmin 15 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
       US_MAX_GOALS: "2"            # "alt" sərhədi: ≤ 2 qol = 2.5 alt ("3" = 3.5 alt)
-      US_MIN_MATCHES: "10"         # hovuzda bu qədərdən az oyunu olan komanda yoxlanılmır
+      US_MIN_MATCHES: "25"         # hovuzda bu qədərdən az oyunu olan komanda yoxlanılmır
       US_SIDE: "any"               # any = ev sahibi və ya qonaq; home / away = yalnız o tərəf; both = hər ikisi
       # Cədvəl şərtləri
       TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
