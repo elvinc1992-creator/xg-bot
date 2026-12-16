@@ -32,6 +32,7 @@ jobs:
       TARGET_DAYS: "2026-12-21"    # bugündən bu tarixə qədər (daxil); sonra "week"-ə qaytarın
       # --- ekranlar ---
       SCREEN_US: "true"            # 2.5 alt seriya nəticələri (aşağıdakı US_* şərtləri)
+      SCREEN_BS: "true"            # qol/qol seriya nəticələri (aşağıdakı BS_* şərtləri) — US ilə eyni anda, ayrıca mesaj
       SCREEN_TB: "false"           # Cədvəl nəticələri (aşağıdakı TB_* şərtləri)
       SCREEN_GG: "false"           # H2H BTTS nəticələri (aşağıdakı GG_* şərtləri)
       SCREEN_VAR: "false"          # VAR nəticələri (aşağıdakı VAR_* şərtləri)
@@ -45,12 +46,19 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # 2.5 alt seriya şərtləri (ev sahibi VƏ YA qonaq ödəsə oyun siyahıya düşür)
-      US_WINDOW: "40"              # komandanın son 15 oyununa baxılır (bütün turnirlər)
+      US_WINDOW: "25"              # komandanın son 25 oyununa baxılır (bütün turnirlər)
       US_CURRENT_MIN: "5"          # hazırkı ardıcıl 2.5 alt seriyası ən azı 5 oyun
-      US_PREV_MAX: "4"             # həmin 15 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
+      US_PREV_MAX: "4"             # həmin 25 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
       US_MAX_GOALS: "2"            # "alt" sərhədi: ≤ 2 qol = 2.5 alt ("3" = 3.5 alt)
-      US_MIN_MATCHES: "40"         # hovuzda bu qədərdən az oyunu olan komanda yoxlanılmır
+      US_MIN_MATCHES: "25"         # yalnız 25 oyunu tapılan komandalar yoxlanılır (= US_WINDOW)
       US_SIDE: "any"               # any = ev sahibi və ya qonaq; home / away = yalnız o tərəf; both = hər ikisi
+      # qol/qol seriya şərtləri (eyni məntiq, meyar = oyunda hər iki komanda qol vurub)
+      BS_METRIC: "btts"            # btts = qol/qol seriyası; no_btts = "qol/qol yox" seriyası; under / over = qol cəmi
+      BS_WINDOW: "25"              # komandanın son 25 oyununa baxılır
+      BS_CURRENT_MIN: "5"          # hazırkı ardıcıl qol/qol seriyası ən azı 5 oyun
+      BS_PREV_MAX: "4"             # həmin 25 oyunda ondan əvvəlki ən uzun qol/qol seriyası ən çoxu 4
+      BS_MIN_MATCHES: "25"         # yalnız 25 oyunu tapılan komandalar
+      BS_SIDE: "any"               # any / home / away / both
       # Cədvəl şərtləri
       TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
       TB_HOME_LOST: "1"            # ev sahibi son 1 oyunda məğlub
@@ -158,7 +166,7 @@ jobs:
       STREAK_MIN_MATCHES: "10"
       STREAK_REQUIRE_PREVIOUS: "false"
       # --- API-Football (Pro plan) ---
-      PAST_DAYS: "300"             # son 15–30 oyun üçün ~5 ayın nəticələri (gün = 1 sorğu, keşlənir)
+      PAST_DAYS: "240"             # son 25–30 oyun üçün ~8 ayın nəticələri (gün = 1 sorğu, keşlənir)
       MAX_REQUESTS_PER_RUN: "3000"
       API_FOOTBALL_INTERVAL: "0.4"
     steps:
