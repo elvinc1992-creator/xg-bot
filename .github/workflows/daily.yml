@@ -31,7 +31,8 @@ jobs:
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
       TARGET_DAYS: "2026-12-21"    # bugündən bu tarixə qədər (daxil); sonra "week"-ə qaytarın
       # --- ekranlar ---
-      SCREEN_TB: "true"            # Cədvəl nəticələri (aşağıdakı TB_* şərtləri)
+      SCREEN_US: "true"            # 2.5 alt seriya nəticələri (aşağıdakı US_* şərtləri)
+      SCREEN_TB: "false"           # Cədvəl nəticələri (aşağıdakı TB_* şərtləri)
       SCREEN_GG: "false"           # H2H BTTS nəticələri (aşağıdakı GG_* şərtləri)
       SCREEN_VAR: "false"          # VAR nəticələri (aşağıdakı VAR_* şərtləri)
       SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
@@ -43,15 +44,22 @@ jobs:
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # 2.5 alt seriya şərtləri (ev sahibi VƏ YA qonaq ödəsə oyun siyahıya düşür)
+      US_WINDOW: "15"              # komandanın son 15 oyununa baxılır (bütün turnirlər)
+      US_CURRENT_MIN: "5"          # hazırkı ardıcıl 2.5 alt seriyası ən azı 5 oyun
+      US_PREV_MAX: "4"             # həmin 15 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
+      US_MAX_GOALS: "2"            # "alt" sərhədi: ≤ 2 qol = 2.5 alt ("3" = 3.5 alt)
+      US_MIN_MATCHES: "10"         # hovuzda bu qədərdən az oyunu olan komanda yoxlanılmır
+      US_SIDE: "any"               # any = ev sahibi və ya qonaq; home / away = yalnız o tərəf; both = hər ikisi
       # Cədvəl şərtləri
-      TB_HOME_SCORELESS: "2"       # ev sahibi son 3 oyunda qol vurmayıb
-      TB_HOME_LOST: "1"            # ev sahibi son 2 oyunda məğlub
+      TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
+      TB_HOME_LOST: "1"            # ev sahibi son 1 oyunda məğlub
       TB_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
       TB_AWAY_LOST: "1"            # qonaq son 1 oyunda məğlub
       TB_TOP_SIDE: "away"          # cədvəldə ilk TOP_N-də olan tərəf: "away" (qonaq) və ya "home" (ev sahibi); digəri aşağıda olmalıdır
       TB_TOP_N: "6"                # ilk 6
-      TB_H2H_LAST: "3"             # aralarındakı son 5 oyunun ...
-      TB_H2H_BTTS_MIN: "1"         # ... ən azı 2-si qol/qol
+      TB_H2H_LAST: "5"             # aralarındakı son 5 oyunun ...
+      TB_H2H_BTTS_MIN: "2"         # ... ən azı 2-si qol/qol
       # H2H BTTS şərtləri
       GG_HOME_SCORELESS: "1"       # ev sahibi son 1 oyunda qol vurmayıb
       GG_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
@@ -150,7 +158,7 @@ jobs:
       STREAK_MIN_MATCHES: "10"
       STREAK_REQUIRE_PREVIOUS: "false"
       # --- API-Football (Pro plan) ---
-      PAST_DAYS: "120"             # son 30 oyun üçün ~4 ayın nəticələri (gün = 1 sorğu, keşlənir)
+      PAST_DAYS: "150"             # son 15–30 oyun üçün ~5 ayın nəticələri (gün = 1 sorğu, keşlənir)
       MAX_REQUESTS_PER_RUN: "3000"
       API_FOOTBALL_INTERVAL: "0.4"
     steps:
