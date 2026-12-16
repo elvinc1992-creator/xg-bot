@@ -6,8 +6,8 @@ from datetime import date
 from typing import Optional
 
 from analyzer import (AnalysisResult, BttsCheck, GgCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck,
-                      StreakCheck, TbCheck, TeamCheck, VarCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need,
-                      parse_ht_rules, yellow_count)
+                      StreakCheck, TbCheck, TeamCheck, UsCheck, UsTeam, VarCheck, YcCheck, btts_no, disc_count, ht_btts,
+                      o35_need, parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -568,6 +568,72 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def us_line_label(s) -> str:
+    """2 -> "2.5 alt", 3 -> "3.5 alt" """
+    return f"{s.us_max_goals}.5 alt"
+
+
+def _us_pattern(t: UsTeam, max_goals: int) -> str:
+    """Son oyunlar ən yenisi birinci: 🟩 = seriyaya uyğun (≤ N qol), ⬜ = üst, ❔ = bilinmir; '|' hazırkı seriyanın sonu."""
+    cells = []
+    for i, p in enumerate(t.matches):
+        tg = p.total_goals
+        cells.append("❔" if tg is None else ("🟩" if tg <= max_goals else "⬜"))
+        if i + 1 == t.current and i + 1 < len(t.matches):
+            cells.append("|")
+    return " ".join(cells)
+
+
+def _us_team_lines(name: str, icon: str, t: UsTeam, s) -> list[str]:
+    label = us_line_label(s)
+    status = "✔" if t.ok else ("✖" if len(t.matches) >= s.us_min_matches else f"? ({len(t.matches)} oyun)")
+    lines = [f"   {icon} <b>{esc(name)}</b> {status}: hazırkı seriya <b>{t.current}</b> oyun {label} · "
+             f"əvvəlki ən uzun seriya <b>{t.prev_max}</b> (son {len(t.matches)} oyunda)",
+             f"      {_us_pattern(t, s.us_max_goals)}"]
+    if t.ok:
+        lines += [f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {p.total_goals} qol"
+                  for p in t.matches[:t.current]]
+    return lines
+
+
+def _us_block(m, c: UsCheck, s) -> list[str]:
+    return _us_team_lines(m.home_name, "🏠", c.home, s) + _us_team_lines(m.away_name, "🚌", c.away, s)
+
+
+def format_us(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    side = {"home": "yalnız ev sahibi", "away": "yalnız qonaq", "both": "hər iki komanda"}.get(s.us_side, "ev sahibi və ya qonaq")
+    lines = [
+        f"📉 <b>{us_line_label(s)} seriya nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: komandanın son {s.us_window} oyununda (bütün turnirlər) hazırkı ardıcıl {us_line_label(s)} seriyası "
+        f"≥ {s.us_current_min}, ondan əvvəlki ən uzun seriya ≤ {s.us_prev_max} · {side}",
+        f"Yoxlanıldı: {res.events_checked} oyun · uyğun komanda: {res.us_teams} · uyğun oyun: <b>{len(res.us_matches)}</b>",
+    ]
+    if res.us_short:
+        lines.append(f"ℹ️ {res.us_short} komandanın hovuzda {s.us_min_matches}-dan az oyunu var — yoxlanılmadı")
+    if res.us_errors:
+        lines.append(f"⚠️ {res.us_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.us_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.us_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _us_block(m, m.us, s)
+    return "\n".join(lines)
+
+
 def _tb_line(p: PastMatch, pos: int, scoreless_n: int, lost_n: int) -> str:
     marks = []
     if pos <= scoreless_n:
@@ -943,6 +1009,8 @@ def format_pr(res: AnalysisResult, settings=None) -> str:
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_us:
+        reports.append(format_us(res, settings))
     if res.screen_tb:
         reports.append(format_tb(res, settings))
     if res.screen_gg:
@@ -969,8 +1037,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_TB, SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, "
-            "SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_US, SCREEN_TB, SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, "
+            "SCREEN_O35, SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports
