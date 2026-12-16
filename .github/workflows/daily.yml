@@ -158,7 +158,7 @@ jobs:
       STREAK_MIN_MATCHES: "10"
       STREAK_REQUIRE_PREVIOUS: "false"
       # --- API-Football (Pro plan) ---
-      PAST_DAYS: "150"             # son 15–30 oyun üçün ~5 ayın nəticələri (gün = 1 sorğu, keşlənir)
+      PAST_DAYS: "240"             # son 15–30 oyun üçün ~5 ayın nəticələri (gün = 1 sorğu, keşlənir)
       MAX_REQUESTS_PER_RUN: "3000"
       API_FOOTBALL_INTERVAL: "0.4"
     steps:
