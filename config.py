@@ -52,7 +52,8 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_gg: bool = field(default_factory=lambda: _env_bool("SCREEN_GG", True))
+    screen_tb: bool = field(default_factory=lambda: _env_bool("SCREEN_TB", True))
+    screen_gg: bool = field(default_factory=lambda: _env_bool("SCREEN_GG", False))
     screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", False))
     screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", False))
     screen_pr: bool = field(default_factory=lambda: _env_bool("SCREEN_PR", False))
@@ -63,6 +64,19 @@ class Settings:
     screen_btts: bool = field(default_factory=lambda: _env_bool("SCREEN_BTTS", False))
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
+
+    # --- "Cədvəl" ekranı --------------------------------------------------------------------
+    # Ev sahibi son HOME_SCORELESS oyunda qol vurmayıb, son HOME_LOST oyunda məğlub; qonaq son AWAY_SCORELESS oyunda
+    # qol vurmayıb, son AWAY_LOST oyunda məğlub. Cədvəl: TOP_SIDE ("away" | "home") tərəf ilk TOP_N-dədir, digər tərəf
+    # TOP_N-dən aşağıdadır. H2H: son H2H_LAST oyunun ən azı H2H_BTTS_MIN-i qol/qol.
+    tb_home_scoreless: int = field(default_factory=lambda: int(_env("TB_HOME_SCORELESS", "3")))
+    tb_home_lost: int = field(default_factory=lambda: int(_env("TB_HOME_LOST", "2")))
+    tb_away_scoreless: int = field(default_factory=lambda: int(_env("TB_AWAY_SCORELESS", "1")))
+    tb_away_lost: int = field(default_factory=lambda: int(_env("TB_AWAY_LOST", "1")))
+    tb_top_side: str = field(default_factory=lambda: _env("TB_TOP_SIDE", "away").strip().lower())
+    tb_top_n: int = field(default_factory=lambda: int(_env("TB_TOP_N", "6")))
+    tb_h2h_last: int = field(default_factory=lambda: int(_env("TB_H2H_LAST", "5")))
+    tb_h2h_btts_min: int = field(default_factory=lambda: int(_env("TB_H2H_BTTS_MIN", "2")))
 
     # --- "H2H BTTS" ekranı ------------------------------------------------------------------
     # Ev sahibi son HOME_SCORELESS, qonaq son AWAY_SCORELESS oyunda qol vurmayıb; aralarındakı son H2H_LAST oyundan

@@ -294,6 +294,22 @@ class O35Check:
 
 
 @dataclass
+class TbCheck:
+    """'Cədvəl' ekranı: qolsuz/məğlub forma + cədvəl mövqeyi (biri ilk N-də, digəri aşağıda) + h2h qol/qol."""
+    home_matches: list[PastMatch] = field(default_factory=list)
+    away_matches: list[PastMatch] = field(default_factory=list)
+    h2h: list[PastMatch] = field(default_factory=list)
+    home_ok: bool = False
+    away_ok: bool = False
+    standings: Optional[dict] = None      # {"home": (xal, yer), "away": (xal, yer), "group": ad}
+    table_ok: bool = False
+    h2h_btts: int = 0
+    h2h_ok: bool = False
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class GgCheck:
     """'H2H BTTS' ekranı: hər iki komanda son oyunda qolsuz; aralarında sonuncu qol/qol yox, ondan əvvəlkilər qol/qol."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -403,6 +419,7 @@ class UpcomingMatch:
     hb: Optional[HbCheck] = None
     var: Optional[VarCheck] = None
     gg: Optional[GgCheck] = None
+    tb: Optional[TbCheck] = None
 
 
 @dataclass
@@ -479,6 +496,12 @@ class AnalysisResult:
     gg_candidates: int = 0            # hər iki komanda son oyunda qolsuz
     gg_errors: int = 0
     screen_gg: bool = False
+    # Cədvəl ekranı
+    tb_matches: list[UpcomingMatch] = field(default_factory=list)
+    tb_candidates: int = 0            # forma şərtini keçən oyunlar
+    tb_no_table: int = 0              # forma şərtini keçib, cədvəli tapılmayan (kubok və s.)
+    tb_errors: int = 0
+    screen_tb: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -628,6 +651,15 @@ def _under15_streak(past: list[PastMatch], n: int) -> bool:
     if len(past) < n:
         return False
     return all(p.total_goals is not None and p.total_goals <= 1 for p in past[:n])
+
+
+def table_split_ok(standings: dict, top_side: str, top_n: int) -> bool:
+    """TOP_SIDE ("away" | "home") tərəfin yeri ≤ top_n, digər tərəfin yeri > top_n. Yer bilinmirsə ödənmir."""
+    home_rank, away_rank = standings["home"][1], standings["away"][1]
+    if home_rank is None or away_rank is None:
+        return False
+    top, low = (away_rank, home_rank) if top_side == "away" else (home_rank, away_rank)
+    return top <= top_n < low
 
 
 def ht_btts(p: PastMatch) -> Optional[bool]:
@@ -788,6 +820,8 @@ class Analyzer:
             self._check_var(upcoming, progress)
         if s.screen_gg:
             self._check_gg(upcoming, progress)
+        if s.screen_tb:
+            self._check_tb(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -853,6 +887,12 @@ class Analyzer:
             gg_candidates=sum(1 for m in upcoming if m.gg and m.gg.home_ok and m.gg.away_ok),
             gg_errors=sum(1 for m in upcoming if m.gg and m.gg.error),
             screen_gg=s.screen_gg,
+            tb_matches=sorted((m for m in upcoming if m.tb and m.tb.flagged), key=sort_key),
+            tb_candidates=sum(1 for m in upcoming if m.tb and m.tb.home_ok and m.tb.away_ok),
+            tb_no_table=sum(1 for m in upcoming if m.tb and m.tb.home_ok and m.tb.away_ok and not m.tb.error
+                            and m.tb.standings is None),
+            tb_errors=sum(1 for m in upcoming if m.tb and m.tb.error),
+            screen_tb=s.screen_tb,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -1087,6 +1127,74 @@ class Analyzer:
             p.pen_for, p.pen_against = (pen[0], pen[1]) if p.is_home else (pen[1], pen[0])
         if var is not None:
             p.var_for, p.var_against = (var[0], var[1]) if p.is_home else (var[1], var[0])
+
+    # -- Cədvəl ekranı ------------------------------------------------------------------
+
+    def _check_tb(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        s = self.settings
+        n_home = max(s.tb_home_scoreless, s.tb_home_lost, 1)
+        n_away = max(s.tb_away_scoreless, s.tb_away_lost, 1)
+
+        # 1) forma (yerli, hovuzdan)
+        def form_job(m: UpcomingMatch) -> TbCheck:
+            home_events = self.client.team_last_events(m.home_id, min_count=n_home)
+            away_events = self.client.team_last_events(m.away_id, min_count=n_away)
+            if s.ignore_friendlies:
+                home_events = [ev for ev in home_events if not _is_friendly(ev)]
+                away_events = [ev for ev in away_events if not _is_friendly(ev)]
+            c = TbCheck(home_matches=[self._to_past(ev, m.home_id) for ev in home_events[:n_home]],
+                        away_matches=[self._to_past(ev, m.away_id) for ev in away_events[:n_away]])
+            c.home_ok = len(c.home_matches) >= n_home and _form_ok(c.home_matches, s.tb_home_scoreless, 0, s.tb_home_lost)
+            c.away_ok = len(c.away_matches) >= n_away and _form_ok(c.away_matches, s.tb_away_scoreless, 0, s.tb_away_lost)
+            return c
+
+        for m, result in self._parallel(form_job, upcoming, progress, "Forma şərtləri yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Cədvəl ekranı yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.tb = TbCheck(error=str(result))
+            else:
+                m.tb = result
+
+        # 2) namizədlərin cədvəli: liqa-mövsüm başına 1 sorğu (keşlənir), ardıcıl
+        candidates = [m for m in upcoming if m.tb and not m.tb.error and m.tb.home_ok and m.tb.away_ok]
+        seen: set[tuple] = set()
+        for m in candidates:
+            key = (m.league_id, m.season)
+            if key in seen or m.league_id is None:
+                continue
+            seen.add(key)
+            try:
+                self.client.standings_points(m.league_id, m.season, m.home_id, m.away_id, event=m.raw)
+            except Exception as exc:
+                log.warning("Cədvəl alınmadı (liqa %s, mövsüm %s): %s", m.league_id, m.season, exc)
+
+        for m in candidates:
+            c = m.tb
+            try:
+                c.standings = self.client.standings_points(m.league_id, m.season, m.home_id, m.away_id, event=m.raw)
+                c.table_ok = bool(c.standings) and table_split_ok(c.standings, s.tb_top_side, s.tb_top_n)
+            except Exception as exc:
+                log.warning("Cədvəl yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, exc)
+                c.error = str(exc)
+
+        # 3) cədvəl şərtini keçənlərin qarşılıqlı oyunları (hər biri 1 sorğu)
+        survivors = [m for m in candidates if not m.tb.error and m.tb.table_ok]
+
+        def h2h_job(m: UpcomingMatch) -> TbCheck:
+            c = m.tb
+            h2h_events = self.client.h2h_last(m.home_id, m.away_id, s.tb_h2h_last, event_id=m.event_id)
+            c.h2h = [self._to_past(ev, m.home_id) for ev in h2h_events[:s.tb_h2h_last]]
+            c.h2h_btts = sum(1 for p in c.h2h if btts_no(p) is False)
+            c.h2h_ok = c.h2h_btts >= s.tb_h2h_btts_min
+            c.flagged = c.home_ok and c.away_ok and c.table_ok and c.h2h_ok
+            return c
+
+        for m, result in self._parallel(h2h_job, survivors, progress, "Qarşılıqlı oyunlar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("H2H alınmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.tb.error = str(result)
 
     # -- H2H BTTS ekranı ----------------------------------------------------------------
 

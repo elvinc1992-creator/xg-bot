@@ -34,7 +34,7 @@ from apifootball import ApiFootballClient, ApiFootballError
 from cache import Cache
 from config import settings
 from formatter import (esc, fmt_num, format_reports, o35_away_text, o35_home_text, poss, pr_count_label, split_message,
-                       yc_count_label)
+                       tb_table_text, yc_count_label)
 from sofascore import HAVE_CFFI, SofaScoreClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -127,6 +127,11 @@ def help_text(chat_id: int) -> str:
     daily = f"hər gün {settings.daily_time}" if settings.daily_time else "DAILY_TIME təyin edilməyib"
     s = settings
     screens = []
+    if s.screen_tb:
+        screens.append(
+            f"• <b>Cədvəl</b>: ev sahibi son {s.tb_home_scoreless} oyunda qolsuz, son {s.tb_home_lost} oyunda məğlub; qonaq son "
+            f"{s.tb_away_scoreless} oyunda qolsuz, son {s.tb_away_lost} oyunda məğlub; {tb_table_text(s)}; aralarındakı son "
+            f"{s.tb_h2h_last} oyunun ən azı {poss(s.tb_h2h_btts_min)} qol/qol")
     if s.screen_gg:
         screens.append(
             f"• <b>H2H BTTS</b>: ev sahibi son {s.gg_home_scoreless} oyunda qolsuz, qonaq son {s.gg_away_scoreless} oyunda qolsuz; "
@@ -349,7 +354,8 @@ async def cmd_settings(message: Message) -> None:
         f"xG həddi: {fmt_num(s.xg_threshold)}\n"
         f"Qolsuz oyun sayı: {s.scoreless_matches}\n"
         f"Günlər: {s.target_days}\n"
-        f"Ekranlar: GG {'açıq' if s.screen_gg else 'bağlı'}, VAR {'açıq' if s.screen_var else 'bağlı'}, "
+        f"Ekranlar: TB {'açıq' if s.screen_tb else 'bağlı'}, GG {'açıq' if s.screen_gg else 'bağlı'}, "
+        f"VAR {'açıq' if s.screen_var else 'bağlı'}, "
         f"HB {'açıq' if s.screen_hb else 'bağlı'}, "
         f"PR {'açıq' if s.screen_pr else 'bağlı'}, "
         f"YC {'açıq' if s.screen_yc else 'bağlı'}, "

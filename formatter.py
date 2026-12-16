@@ -6,8 +6,8 @@ from datetime import date
 from typing import Optional
 
 from analyzer import (AnalysisResult, BttsCheck, GgCheck, HbCheck, HtCheck, O25Check, O35Check, PastMatch, PrCheck,
-                      StreakCheck, TeamCheck, VarCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need, parse_ht_rules,
-                      yellow_count)
+                      StreakCheck, TbCheck, TeamCheck, VarCheck, YcCheck, btts_no, disc_count, ht_btts, o35_need,
+                      parse_ht_rules, yellow_count)
 
 AZ_DAYS = ["Bazar ertəsi", "Çərşənbə axşamı", "Çərşənbə", "Cümə axşamı", "Cümə", "Şənbə", "Bazar"]
 TG_LIMIT = 4000  # Telegram limiti 4096 simvoldur, ehtiyat saxlayırıq
@@ -568,6 +568,80 @@ def format_yc(res: AnalysisResult, settings=None) -> str:
     return "\n".join(lines)
 
 
+def _tb_line(p: PastMatch, pos: int, scoreless_n: int, lost_n: int) -> str:
+    marks = []
+    if pos <= scoreless_n:
+        marks.append("?" if p.goals_for is None else ("qolsuz ✔" if p.goals_for == 0 else "qolsuz ✖"))
+    if pos <= lost_n:
+        marks.append("?" if p.lost is None else ("məğlub ✔" if p.lost else "məğlub ✖"))
+    return f"      • {p.start:%d.%m}  {esc(p.home)} {_score(p)} {esc(p.away)}  {' · '.join(marks)}".rstrip()
+
+
+def _tb_team_text(scoreless_n: int, lost_n: int) -> str:
+    parts = []
+    if scoreless_n:
+        parts.append(f"son {scoreless_n} oyunda qolsuz")
+    if lost_n:
+        parts.append(f"son {lost_n} oyunda məğlub")
+    return ", ".join(parts) or "şərt yoxdur"
+
+
+def tb_table_text(s) -> str:
+    top, low = ("qonaq", "ev sahibi") if s.tb_top_side == "away" else ("ev sahibi", "qonaq")
+    return f"cədvəldə {top} ilk {s.tb_top_n}-da, {low} {s.tb_top_n}-dan aşağıda"
+
+
+def _tb_block(m, c: TbCheck, s) -> list[str]:
+    lines = [f"   🏠 <b>{esc(m.home_name)}</b>: {_tb_team_text(s.tb_home_scoreless, s.tb_home_lost)}"]
+    lines += [_tb_line(p, i + 1, s.tb_home_scoreless, s.tb_home_lost)
+              for i, p in enumerate(c.home_matches[:max(s.tb_home_scoreless, s.tb_home_lost, 1)])]
+    lines.append(f"   🚌 <b>{esc(m.away_name)}</b>: {_tb_team_text(s.tb_away_scoreless, s.tb_away_lost)}")
+    lines += [_tb_line(p, i + 1, s.tb_away_scoreless, s.tb_away_lost)
+              for i, p in enumerate(c.away_matches[:max(s.tb_away_scoreless, s.tb_away_lost, 1)])]
+    if c.standings:
+        (hp, hr), (ap, ar) = c.standings["home"], c.standings["away"]
+        grp = f" ({esc(c.standings['group'])})" if c.standings.get("group") else ""
+        lines.append(f"   📋 Cədvəl{grp}: {esc(m.home_name)} {hr}-ci ({hp} xal) · {esc(m.away_name)} {ar}-ci ({ap} xal)")
+    lines.append(f"   🔄 Qarşılıqlı son {len(c.h2h)} oyun: <b>{c.h2h_btts}</b> dəfə qol/qol")
+    lines += [_match_line(p, mark=True, with_year=True) for p in c.h2h]
+    return lines
+
+
+def format_tb(res: AnalysisResult, settings=None) -> str:
+    from config import Settings
+    s = settings or Settings()
+    lines = [
+        f"📋 <b>Cədvəl nəticələri</b> — {_dates_range(res)}",
+        f"Meyar: ev sahibi {_tb_team_text(s.tb_home_scoreless, s.tb_home_lost)} · qonaq "
+        f"{_tb_team_text(s.tb_away_scoreless, s.tb_away_lost)} · {tb_table_text(s)} · aralarındakı son {s.tb_h2h_last} "
+        f"oyunun ən azı {poss(s.tb_h2h_btts_min)} qol/qol",
+        f"Yoxlanıldı: {res.events_checked} oyun · forma şərtini keçən: {res.tb_candidates} · "
+        f"uyğun: <b>{len(res.tb_matches)}</b>",
+    ]
+    if res.tb_no_table:
+        lines.append(f"ℹ️ {res.tb_no_table} oyunun cədvəli yoxdur (kubok / eyni qrupda deyil) — yoxlanılmadı")
+    if res.tb_errors:
+        lines.append(f"⚠️ {res.tb_errors} oyun xəta səbəbindən yoxlanıla bilmədi")
+
+    if not res.tb_matches:
+        lines += ["", "Meyara uyğun oyun tapılmadı."]
+    else:
+        cur_date: Optional[date] = None
+        cur_league: Optional[str] = None
+        for m in res.tb_matches:
+            d = m.start.date()
+            if d != cur_date:
+                cur_date, cur_league = d, None
+                lines += ["", f"📅 <b>{AZ_DAYS[d.weekday()]}, {d:%d.%m.%Y}</b>"]
+            league = f"{m.country} · {m.tournament}" if m.country else m.tournament
+            if league != cur_league:
+                cur_league = league
+                lines += ["", f"🏆 <i>{esc(league)}</i>"]
+            lines.append(f"⚽ {m.start:%H:%M}  <b>{esc(m.home_name)}</b> — <b>{esc(m.away_name)}</b>")
+            lines += _tb_block(m, m.tb, s)
+    return "\n".join(lines)
+
+
 def _gg_line(p: PastMatch, pos: int, scoreless_n: int) -> str:
     mark = ""
     if pos <= scoreless_n:
@@ -869,6 +943,8 @@ def format_pr(res: AnalysisResult, settings=None) -> str:
 def format_reports(res: AnalysisResult, settings=None) -> list[str]:
     """Aktiv ekranların hesabatları — hər biri ayrıca Telegram mesajı (lazım olsa bölünür)."""
     reports: list[str] = []
+    if res.screen_tb:
+        reports.append(format_tb(res, settings))
     if res.screen_gg:
         reports.append(format_gg(res, settings))
     if res.screen_var:
@@ -893,8 +969,8 @@ def format_reports(res: AnalysisResult, settings=None) -> list[str]:
         reports.append(format_streak(res))
     if not reports:
         reports.append(
-            "⚠️ Heç bir ekran aktiv deyil — SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, SCREEN_O25, "
-            "SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
+            "⚠️ Heç bir ekran aktiv deyil — SCREEN_TB, SCREEN_GG, SCREEN_VAR, SCREEN_HB, SCREEN_PR, SCREEN_YC, SCREEN_O35, "
+            "SCREEN_O25, SCREEN_HT, SCREEN_BTTS, SCREEN_XG və ya SCREEN_STREAK dəyərlərindən "
             "ən azı birini \"true\" edin (daily.yml-də env bölməsi / .env faylı)."
         )
     return reports
