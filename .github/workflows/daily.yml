@@ -45,7 +45,7 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # 2.5 alt seriya şərtləri (ev sahibi VƏ YA qonaq ödəsə oyun siyahıya düşür)
-      US_WINDOW: "15"              # komandanın son 15 oyununa baxılır (bütün turnirlər)
+      US_WINDOW: "25"              # komandanın son 15 oyununa baxılır (bütün turnirlər)
       US_CURRENT_MIN: "5"          # hazırkı ardıcıl 2.5 alt seriyası ən azı 5 oyun
       US_PREV_MAX: "4"             # həmin 15 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
       US_MAX_GOALS: "2"            # "alt" sərhədi: ≤ 2 qol = 2.5 alt ("3" = 3.5 alt)
