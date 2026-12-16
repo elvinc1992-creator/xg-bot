@@ -52,7 +52,8 @@ class Settings:
     target_days: str = field(default_factory=lambda: _env("TARGET_DAYS", "week"))
 
     # --- Ekranlar ----------------------------------------------------------------
-    screen_tb: bool = field(default_factory=lambda: _env_bool("SCREEN_TB", True))
+    screen_us: bool = field(default_factory=lambda: _env_bool("SCREEN_US", True))
+    screen_tb: bool = field(default_factory=lambda: _env_bool("SCREEN_TB", False))
     screen_gg: bool = field(default_factory=lambda: _env_bool("SCREEN_GG", False))
     screen_var: bool = field(default_factory=lambda: _env_bool("SCREEN_VAR", False))
     screen_hb: bool = field(default_factory=lambda: _env_bool("SCREEN_HB", False))
@@ -65,12 +66,23 @@ class Settings:
     screen_xg: bool = field(default_factory=lambda: _env_bool("SCREEN_XG", False))
     screen_streak: bool = field(default_factory=lambda: _env_bool("SCREEN_STREAK", False))
 
+    # --- "2.5 alt seriya" ekranı -------------------------------------------------------------
+    # Komandanın son WINDOW oyununa (bütün turnirlər) baxılır: hazırkı ardıcıl "≤ MAX_GOALS qol" seriyası
+    # ≥ CURRENT_MIN olmalı, həmin pəncərədə ondan əvvəlki ən uzun belə seriya ≤ PREV_MAX olmalıdır.
+    # SIDE: "any" — ev sahibi və ya qonaq (biri ödəsə kifayətdir), "home" / "away" / "both".
+    us_window: int = field(default_factory=lambda: int(_env("US_WINDOW", "15")))
+    us_current_min: int = field(default_factory=lambda: int(_env("US_CURRENT_MIN", "5")))
+    us_prev_max: int = field(default_factory=lambda: int(_env("US_PREV_MAX", "4")))
+    us_max_goals: int = field(default_factory=lambda: int(_env("US_MAX_GOALS", "2")))
+    us_min_matches: int = field(default_factory=lambda: int(_env("US_MIN_MATCHES", "10")))
+    us_side: str = field(default_factory=lambda: _env("US_SIDE", "any").strip().lower())
+
     # --- "Cədvəl" ekranı --------------------------------------------------------------------
     # Ev sahibi son HOME_SCORELESS oyunda qol vurmayıb, son HOME_LOST oyunda məğlub; qonaq son AWAY_SCORELESS oyunda
     # qol vurmayıb, son AWAY_LOST oyunda məğlub. Cədvəl: TOP_SIDE ("away" | "home") tərəf ilk TOP_N-dədir, digər tərəf
     # TOP_N-dən aşağıdadır. H2H: son H2H_LAST oyunun ən azı H2H_BTTS_MIN-i qol/qol.
     tb_home_scoreless: int = field(default_factory=lambda: int(_env("TB_HOME_SCORELESS", "3")))
-    tb_home_lost: int = field(default_factory=lambda: int(_env("TB_HOME_LOST", "2")))
+    tb_home_lost: int = field(default_factory=lambda: int(_env("TB_HOME_LOST", "1")))
     tb_away_scoreless: int = field(default_factory=lambda: int(_env("TB_AWAY_SCORELESS", "1")))
     tb_away_lost: int = field(default_factory=lambda: int(_env("TB_AWAY_LOST", "1")))
     tb_top_side: str = field(default_factory=lambda: _env("TB_TOP_SIDE", "away").strip().lower())

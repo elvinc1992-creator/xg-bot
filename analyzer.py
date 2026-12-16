@@ -294,6 +294,24 @@ class O35Check:
 
 
 @dataclass
+class UsTeam:
+    """Bir komandanın '≤ N qol' seriya mənzərəsi (son WINDOW oyun)."""
+    matches: list[PastMatch] = field(default_factory=list)
+    current: int = 0                  # hazırkı ardıcıl seriya (ən son oyundan geriyə)
+    prev_max: int = 0                 # pəncərədə hazırkı seriyadan əvvəlki ən uzun seriya
+    ok: bool = False
+
+
+@dataclass
+class UsCheck:
+    """'2.5 alt seriya' ekranı: hazırkı seriya pəncərədəki əvvəlki ən uzun seriyadan uzundur."""
+    home: UsTeam = field(default_factory=UsTeam)
+    away: UsTeam = field(default_factory=UsTeam)
+    flagged: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class TbCheck:
     """'Cədvəl' ekranı: qolsuz/məğlub forma + cədvəl mövqeyi (biri ilk N-də, digəri aşağıda) + h2h qol/qol."""
     home_matches: list[PastMatch] = field(default_factory=list)
@@ -420,6 +438,7 @@ class UpcomingMatch:
     var: Optional[VarCheck] = None
     gg: Optional[GgCheck] = None
     tb: Optional[TbCheck] = None
+    us: Optional[UsCheck] = None
 
 
 @dataclass
@@ -502,6 +521,12 @@ class AnalysisResult:
     tb_no_table: int = 0              # forma şərtini keçib, cədvəli tapılmayan (kubok və s.)
     tb_errors: int = 0
     screen_tb: bool = False
+    # 2.5 alt seriya ekranı
+    us_matches: list[UpcomingMatch] = field(default_factory=list)
+    us_teams: int = 0                 # şərti ödəyən komanda sayı (bir oyunda 2 ola bilər)
+    us_short: int = 0                 # oyun sayı kifayət etməyən komandalar
+    us_errors: int = 0
+    screen_us: bool = False
 
 
 def btts_no(p: PastMatch) -> Optional[bool]:
@@ -651,6 +676,24 @@ def _under15_streak(past: list[PastMatch], n: int) -> bool:
     if len(past) < n:
         return False
     return all(p.total_goals is not None and p.total_goals <= 1 for p in past[:n])
+
+
+def goal_streaks(past: list[PastMatch], max_goals: int) -> tuple[int, int]:
+    """
+    past — ən yenisi birinci. (hazırkı ardıcıl '≤ max_goals qol' seriyası, ondan əvvəlki ən uzun belə seriya).
+    Hesabı bilinməyən oyun seriyanı kəsir.
+    """
+    flags = [p.total_goals is not None and p.total_goals <= max_goals for p in past]
+    current = 0
+    for f in flags:
+        if not f:
+            break
+        current += 1
+    prev_max = run = 0
+    for f in flags[current:]:
+        run = run + 1 if f else 0
+        prev_max = max(prev_max, run)
+    return current, prev_max
 
 
 def table_split_ok(standings: dict, top_side: str, top_n: int) -> bool:
@@ -822,6 +865,8 @@ class Analyzer:
             self._check_gg(upcoming, progress)
         if s.screen_tb:
             self._check_tb(upcoming, progress)
+        if s.screen_us:
+            self._check_us(upcoming, progress)
 
         return AnalysisResult(
             dates=dates,
@@ -893,6 +938,13 @@ class Analyzer:
                             and m.tb.standings is None),
             tb_errors=sum(1 for m in upcoming if m.tb and m.tb.error),
             screen_tb=s.screen_tb,
+            us_matches=sorted((m for m in upcoming if m.us and m.us.flagged), key=sort_key),
+            us_teams=sum((1 if m.us.home.ok else 0) + (1 if m.us.away.ok else 0) for m in upcoming if m.us),
+            us_short=sum((1 if len(m.us.home.matches) < s.us_min_matches else 0)
+                         + (1 if len(m.us.away.matches) < s.us_min_matches else 0)
+                         for m in upcoming if m.us and not m.us.error),
+            us_errors=sum(1 for m in upcoming if m.us and m.us.error),
+            screen_us=s.screen_us,
         )
 
     # -- Yellow Card ekranı ---------------------------------------------------------------
@@ -1127,6 +1179,45 @@ class Analyzer:
             p.pen_for, p.pen_against = (pen[0], pen[1]) if p.is_home else (pen[1], pen[0])
         if var is not None:
             p.var_for, p.var_against = (var[0], var[1]) if p.is_home else (var[1], var[0])
+
+    # -- 2.5 alt seriya ekranı ----------------------------------------------------------
+
+    def _check_us(self, upcoming: list[UpcomingMatch], progress: Optional[ProgressFn]) -> None:
+        if not upcoming:
+            return
+        for m, result in self._parallel(self.check_us, upcoming, progress, "Seriyalar yoxlanılır"):
+            if isinstance(result, Exception):
+                log.warning("Seriya yoxlanılmadı %s — %s: %s", m.home_name, m.away_name, result)
+                m.us = UsCheck(error=str(result))
+            else:
+                m.us = result
+
+    def check_us(self, m: UpcomingMatch) -> UsCheck:
+        """Hər iki komandanın son WINDOW oyunu (bütün turnirlər) üzrə '≤ MAX_GOALS qol' seriyası. Sorğusuz (hovuzdan)."""
+        s = self.settings
+
+        def team(team_id: int) -> UsTeam:
+            events = self.client.team_last_events(team_id, min_count=s.us_window)
+            if s.ignore_friendlies:
+                events = [ev for ev in events if not _is_friendly(ev)]
+            past = [self._to_past(ev, team_id) for ev in events[:s.us_window]]
+            t = UsTeam(matches=past)
+            t.current, t.prev_max = goal_streaks(past, s.us_max_goals)
+            t.ok = (len(past) >= max(s.us_min_matches, 1) and t.current >= s.us_current_min
+                    and t.prev_max <= s.us_prev_max)
+            return t
+
+        check = UsCheck(home=team(m.home_id), away=team(m.away_id))
+        side = s.us_side
+        if side == "home":
+            check.flagged = check.home.ok
+        elif side == "away":
+            check.flagged = check.away.ok
+        elif side == "both":
+            check.flagged = check.home.ok and check.away.ok
+        else:
+            check.flagged = check.home.ok or check.away.ok
+        return check
 
     # -- Cədvəl ekranı ------------------------------------------------------------------
 
