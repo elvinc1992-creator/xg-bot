@@ -29,9 +29,10 @@ jobs:
       DATA_PROVIDER: apifootball
       TIMEZONE: Asia/Baku
       # --- hansı günlər: week = bugündən bu həftənin bazar gününə qədər; weekend = bugün+sabah+bazar; 7 = 7 gün; 2026-12-13 = tarixə qədər
-      TARGET_DAYS: "week"
+      TARGET_DAYS: "2026-12-21"    # bugündən bu tarixə qədər (daxil); sonra "week"-ə qaytarın
       # --- ekranlar ---
-      SCREEN_GG: "true"            # H2H BTTS nəticələri (aşağıdakı GG_* şərtləri)
+      SCREEN_TB: "true"            # Cədvəl nəticələri (aşağıdakı TB_* şərtləri)
+      SCREEN_GG: "false"           # H2H BTTS nəticələri (aşağıdakı GG_* şərtləri)
       SCREEN_VAR: "false"          # VAR nəticələri (aşağıdakı VAR_* şərtləri)
       SCREEN_O35: "false"          # Over 3.5 nəticələri (aşağıdakı O35_* şərtləri)
       SCREEN_HB: "false"           # HT BTTS nəticələri (aşağıdakı HB_* şərtləri)
@@ -42,6 +43,15 @@ jobs:
       SCREEN_BTTS: "false"         # BTTS nəticələri (aşağıdakı BTTS_* şərtləri)
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
+      # Cədvəl şərtləri
+      TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
+      TB_HOME_LOST: "2"            # ev sahibi son 2 oyunda məğlub
+      TB_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
+      TB_AWAY_LOST: "1"            # qonaq son 1 oyunda məğlub
+      TB_TOP_SIDE: "away"          # cədvəldə ilk TOP_N-də olan tərəf: "away" (qonaq) və ya "home" (ev sahibi); digəri aşağıda olmalıdır
+      TB_TOP_N: "6"                # ilk 6
+      TB_H2H_LAST: "5"             # aralarındakı son 5 oyunun ...
+      TB_H2H_BTTS_MIN: "2"         # ... ən azı 2-si qol/qol
       # H2H BTTS şərtləri
       GG_HOME_SCORELESS: "1"       # ev sahibi son 1 oyunda qol vurmayıb
       GG_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
