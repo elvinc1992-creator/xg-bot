@@ -46,11 +46,11 @@ jobs:
       SCREEN_XG: "false"           # son 2 oyun qolsuz + son oyunda xG > hədd
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # 2.5 alt seriya şərtləri (ev sahibi VƏ YA qonaq ödəsə oyun siyahıya düşür)
-      US_WINDOW: "25"              # komandanın son 25 oyununa baxılır (bütün turnirlər)
+      US_WINDOW: "40"              # komandanın son 25 oyununa baxılır (bütün turnirlər)
       US_CURRENT_MIN: "5"          # hazırkı ardıcıl 2.5 alt seriyası ən azı 5 oyun
       US_PREV_MAX: "4"             # həmin 25 oyunda ondan əvvəlki ən uzun 2.5 alt seriyası ən çoxu 4
       US_MAX_GOALS: "2"            # "alt" sərhədi: ≤ 2 qol = 2.5 alt ("3" = 3.5 alt)
-      US_MIN_MATCHES: "25"         # yalnız 25 oyunu tapılan komandalar yoxlanılır (= US_WINDOW)
+      US_MIN_MATCHES: "40"         # yalnız 25 oyunu tapılan komandalar yoxlanılır (= US_WINDOW)
       US_SIDE: "any"               # any = ev sahibi və ya qonaq; home / away = yalnız o tərəf; both = hər ikisi
       # qol/qol seriya şərtləri (eyni məntiq, meyar = oyunda hər iki komanda qol vurub)
       BS_METRIC: "btts"            # btts = qol/qol seriyası; no_btts = "qol/qol yox" seriyası; under / over = qol cəmi
@@ -166,7 +166,7 @@ jobs:
       STREAK_MIN_MATCHES: "10"
       STREAK_REQUIRE_PREVIOUS: "false"
       # --- API-Football (Pro plan) ---
-      PAST_DAYS: "240"             # son 25–30 oyun üçün ~8 ayın nəticələri (gün = 1 sorğu, keşlənir)
+      PAST_DAYS: "300"             # son 25–30 oyun üçün ~8 ayın nəticələri (gün = 1 sorğu, keşlənir)
       MAX_REQUESTS_PER_RUN: "3000"
       API_FOOTBALL_INTERVAL: "0.4"
     steps:
