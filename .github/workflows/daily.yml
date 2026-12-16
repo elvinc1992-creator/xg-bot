@@ -54,10 +54,10 @@ jobs:
       US_SIDE: "any"               # any = ev sahibi və ya qonaq; home / away = yalnız o tərəf; both = hər ikisi
       # qol/qol seriya şərtləri (eyni məntiq, meyar = oyunda hər iki komanda qol vurub)
       BS_METRIC: "btts"            # btts = qol/qol seriyası; no_btts = "qol/qol yox" seriyası; under / over = qol cəmi
-      BS_WINDOW: "25"              # komandanın son 25 oyununa baxılır
-      BS_CURRENT_MIN: "5"          # hazırkı ardıcıl qol/qol seriyası ən azı 5 oyun
-      BS_PREV_MAX: "4"             # həmin 25 oyunda ondan əvvəlki ən uzun qol/qol seriyası ən çoxu 4
-      BS_MIN_MATCHES: "25"         # yalnız 25 oyunu tapılan komandalar
+      BS_WINDOW: "40"              # komandanın son 25 oyununa baxılır
+      BS_CURRENT_MIN: "7"          # hazırkı ardıcıl qol/qol seriyası ən azı 5 oyun
+      BS_PREV_MAX: "5"             # həmin 25 oyunda ondan əvvəlki ən uzun qol/qol seriyası ən çoxu 4
+      BS_MIN_MATCHES: "40"         # yalnız 25 oyunu tapılan komandalar
       BS_SIDE: "any"               # any / home / away / both
       # Cədvəl şərtləri
       TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
