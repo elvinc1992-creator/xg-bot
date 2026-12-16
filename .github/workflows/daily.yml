@@ -45,7 +45,7 @@ jobs:
       SCREEN_STREAK: "false"       # ardıcıl "qol-qol yox" seriyası = son 30 oyundakı maksimum
       # Cədvəl şərtləri
       TB_HOME_SCORELESS: "3"       # ev sahibi son 3 oyunda qol vurmayıb
-      TB_HOME_LOST: "2"            # ev sahibi son 2 oyunda məğlub
+      TB_HOME_LOST: "1"            # ev sahibi son 2 oyunda məğlub
       TB_AWAY_SCORELESS: "1"       # qonaq son 1 oyunda qol vurmayıb
       TB_AWAY_LOST: "1"            # qonaq son 1 oyunda məğlub
       TB_TOP_SIDE: "away"          # cədvəldə ilk TOP_N-də olan tərəf: "away" (qonaq) və ya "home" (ev sahibi); digəri aşağıda olmalıdır
